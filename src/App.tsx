@@ -238,15 +238,13 @@ export function App() {
       setImages((prev) =>
         prev.map((img) => {
           if (img.id !== id) return img;
+          const targetBytes = img.isEdited && img.scrubbed ? img.scrubbed.cleanedBytes : img.originalBytes;
+          const targetW = img.isEdited && img.scrubbed ? img.scrubbed.verification.width : img.analysis.width;
+          const targetH = img.isEdited && img.scrubbed ? img.scrubbed.verification.height : img.analysis.height;
           if (img.scrubbed?.cleanedUrl) {
             URL.revokeObjectURL(img.scrubbed.cleanedUrl);
           }
-          const scrubbed = scrubAiMetadata(
-            img.originalBytes,
-            img.analysis.width,
-            img.analysis.height,
-            options
-          );
+          const scrubbed = scrubAiMetadata(targetBytes, targetW, targetH, options);
           return {
             ...img,
             scrubbed,
@@ -261,15 +259,13 @@ export function App() {
   const handleScrubAll = useCallback(() => {
     setImages((prev) =>
       prev.map((img) => {
+        const targetBytes = img.isEdited && img.scrubbed ? img.scrubbed.cleanedBytes : img.originalBytes;
+        const targetW = img.isEdited && img.scrubbed ? img.scrubbed.verification.width : img.analysis.width;
+        const targetH = img.isEdited && img.scrubbed ? img.scrubbed.verification.height : img.analysis.height;
         if (img.scrubbed?.cleanedUrl) {
           URL.revokeObjectURL(img.scrubbed.cleanedUrl);
         }
-        const scrubbed = scrubAiMetadata(
-          img.originalBytes,
-          img.analysis.width,
-          img.analysis.height,
-          options
-        );
+        const scrubbed = scrubAiMetadata(targetBytes, targetW, targetH, options);
         return {
           ...img,
           scrubbed,
@@ -295,6 +291,7 @@ export function App() {
           return {
             ...img,
             fileName,
+            isEdited: true,
             scrubbed: {
               cleanedBytes,
               cleanedBlob: blob,

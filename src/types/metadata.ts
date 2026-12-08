@@ -94,6 +94,7 @@ export interface ManagedImage {
   scrubbed: ScrubbedResult | null;
   status: 'analyzed' | 'cleaned' | 'already_clean';
   sha256?: string;
+  isEdited?: boolean;
   isSample?: boolean;
   sampleLabel?: string;
 }
