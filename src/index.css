@@ -164,3 +164,13 @@ html.dark ::selection {
   background: #1e3a8a;
   color: #ffffff;
 }
+
+.pm {font-size:.9rem;line-height:1.55;overflow-wrap:anywhere}
+.pm-card {padding:1.2rem;border:1px solid #8885;border-radius:1rem}
+.pm h2 {font-size:1.1rem;font-weight:650;letter-spacing:-.02em}
+.pm button,.pm-button {border:1px solid #8886;border-radius:.65rem;padding:.6rem .85rem;font-weight:550;font-size:.84rem;min-height:44px}
+.pm button:hover,.pm-button:hover,.pm button[aria-pressed=true] {border-color:#3977da}
+.pm button.primary {background:#184eb4;color:white}
+.pm button:disabled {opacity:.45;cursor:default}
+.pm summary {cursor:pointer;font-weight:600;padding:.5rem 0}
+.pm input[type=checkbox] {min-width:18px;accent-color:#184eb4}

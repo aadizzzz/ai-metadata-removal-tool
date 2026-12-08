@@ -11,7 +11,13 @@ import { ManagedImage } from '../types/metadata';
 
 interface EditExportPanelProps {
   image: ManagedImage;
-  onApplyEdit: (id: string, blob: Blob, fileName: string, width: number, height: number) => Promise<void>;
+  onApplyEdit: (
+    id: string,
+    blob: Blob,
+    fileName: string,
+    width: number,
+    height: number,
+  ) => Promise<void>;
 }
 
 type AspectPreset = 'Free' | '1:1' | '4:5' | '3:2' | '16:9' | '9:16';
@@ -39,8 +45,16 @@ export const EditExportPanel: React.FC<EditExportPanelProps> = ({ image, onApply
   const [format, setFormat] = useState<OutputFormat>('image/png');
   const [isApplying, setIsApplying] = useState(false);
 
-  const origW = image.analysis.width || 800;
-  const origH = image.analysis.height || 800;
+  const version = image.scrubbed?.verification ?? image.analysis;
+  const src = image.scrubbed?.cleanedUrl ?? image.previewUrl;
+  const [x, X] = useState(50),
+    [y, Y] = useState(50),
+    [quality, Q] = useState(92),
+    [background, B] = useState('#ffffff'),
+    [error, E] = useState('');
+  const ref = React.useRef<HTMLCanvasElement>(null);
+  const origW = version.width;
+  const origH = version.height;
 
   // Reset controls when switching images
   useEffect(() => {
@@ -73,52 +87,81 @@ export const EditExportPanel: React.FC<EditExportPanelProps> = ({ image, onApply
   const outW = Math.max(1, Math.round((cropW * scalePct) / 100));
   const outH = Math.max(1, Math.round((cropH * scalePct) / 100));
 
+  function draw(canvas: HTMLCanvasElement, img: HTMLImageElement, scale: number) {
+    canvas.width = Math.max(1, Math.round(outW * scale));
+    canvas.height = Math.max(1, Math.round(outH * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw Error('Canvas unavailable. Try a smaller image.');
+    if (format === 'image/jpeg') {
+      ctx.fillStyle = background;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    if (!('filter' in ctx) && [brightness, contrast, saturation].some((v) => v !== 100))
+      throw Error('Enhancement filters are unavailable in this browser.');
+    ctx.filter =
+      'brightness(' + brightness + '%) contrast(' + contrast + '%) saturate(' + saturation + '%)';
+    ctx.scale(canvas.width / cropW, canvas.height / cropH);
+    ctx.translate(baseW / 2 - ((baseW - cropW) * x) / 100, baseH / 2 - ((baseH - cropH) * y) / 100);
+    ctx.rotate((rotation * Math.PI) / 180);
+    ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+    ctx.drawImage(img, -origW / 2, -origH / 2, origW, origH);
+  }
+  useEffect(() => {
+    if (!isOpen) return;
+    let live = true;
+    const img = new Image();
+    img.src = src;
+    img
+      .decode()
+      .then(() => {
+        if (live && ref.current) {
+          draw(ref.current, img, Math.min(1, 640 / Math.max(outW, outH)));
+          E('');
+        }
+      })
+      .catch((e) => {
+        if (live) E(String(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [
+    src,
+    isOpen,
+    aspect,
+    rotation,
+    flipH,
+    flipV,
+    brightness,
+    contrast,
+    saturation,
+    scalePct,
+    x,
+    y,
+    format,
+    background,
+  ]);
   const handleApply = async () => {
-    if (isApplying) return;
     setIsApplying(true);
     try {
+      if (outW * outH > 50000000) throw Error('Reduce dimensions below 50 MP.');
       const img = new Image();
-      img.src = image.previewUrl;
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject(new Error('Failed to load image'));
-      });
-
+      img.src = src;
+      await img.decode();
       const canvas = document.createElement('canvas');
-      canvas.width = outW;
-      canvas.height = outH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      ctx.filter = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
-
-      // Draw rotated/flipped full image onto a temp canvas first, then center-crop
-      const temp = document.createElement('canvas');
-      temp.width = baseW;
-      temp.height = baseH;
-      const tctx = temp.getContext('2d');
-      if (!tctx) return;
-
-      tctx.save();
-      tctx.translate(baseW / 2, baseH / 2);
-      tctx.rotate((rotation * Math.PI) / 180);
-      tctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
-      tctx.drawImage(img, -origW / 2, -origH / 2, origW, origH);
-      tctx.restore();
-
-      const sx = Math.floor((baseW - cropW) / 2);
-      const sy = Math.floor((baseH - cropH) / 2);
-      ctx.drawImage(temp, sx, sy, cropW, cropH, 0, 0, outW, outH);
-
+      draw(canvas, img, 1);
       const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, format, format === 'image/png' ? undefined : 0.92)
+        canvas.toBlob(resolve, format, format === 'image/png' ? undefined : quality / 100),
       );
-      if (!blob) return;
+      if (!blob) throw Error('Browser could not encode the image.');
+      if (blob.type !== format) throw Error('Requested format unavailable. Choose PNG instead.');
 
       const ext = format === 'image/png' ? '.png' : format === 'image/webp' ? '.webp' : '.jpg';
       const dot = image.fileName.lastIndexOf('.');
       const baseName = dot === -1 ? image.fileName : image.fileName.slice(0, dot);
       await onApplyEdit(image.id, blob, `${baseName}_edited${ext}`, outW, outH);
+    } catch (e) {
+      E(String(e));
     } finally {
       setIsApplying(false);
     }
@@ -173,14 +216,10 @@ export const EditExportPanel: React.FC<EditExportPanelProps> = ({ image, onApply
           {/* LIVE PREVIEW */}
           <div className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 p-2">
             <div className="relative mx-auto flex max-h-56 items-center justify-center overflow-hidden">
-              <img
-                src={image.previewUrl}
-                alt="Edit preview"
-                style={{
-                  transform: `rotate(${rotation}deg) scaleX(${flipH ? -1 : 1}) scaleY(${flipV ? -1 : 1})`,
-                  filter: `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`,
-                }}
-                className="max-h-52 rounded-lg object-contain transition-transform"
+              <canvas
+                ref={ref}
+                aria-label="Export preview"
+                className="max-h-52 max-w-full object-contain"
               />
               <span className="absolute top-2 left-2 rounded bg-zinc-950/80 px-2 py-0.5 font-mono text-[10px] text-white">
                 {outW}×{outH}px
@@ -188,7 +227,19 @@ export const EditExportPanel: React.FC<EditExportPanelProps> = ({ image, onApply
             </div>
           </div>
 
-          {/* ORIENTATION */}
+          {cropW < baseW && (
+            <label>
+              Horizontal crop position
+              <input type="range" value={x} onChange={(e) => X(+e.target.value)} />
+            </label>
+          )}
+          {cropH < baseH && (
+            <label>
+              Vertical crop position
+              <input type="range" value={y} onChange={(e) => Y(+e.target.value)} />
+            </label>
+          )}
+          {error && <p role="alert">{error}</p>}
           <div className="space-y-2">
             <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
               Orientation
@@ -275,7 +326,10 @@ export const EditExportPanel: React.FC<EditExportPanelProps> = ({ image, onApply
               { label: 'Contrast', value: contrast, set: setContrast },
               { label: 'Saturation', value: saturation, set: setSaturation },
             ].map((ctrl) => (
-              <div key={ctrl.label} className="grid grid-cols-[76px_1fr_40px] items-center gap-2 text-xs">
+              <div
+                key={ctrl.label}
+                className="grid grid-cols-[76px_1fr_40px] items-center gap-2 text-xs"
+              >
                 <span className="text-zinc-600">{ctrl.label}</span>
                 <input
                   type="range"
@@ -298,12 +352,31 @@ export const EditExportPanel: React.FC<EditExportPanelProps> = ({ image, onApply
               className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-800"
             >
               <option value="image/png">PNG (lossless)</option>
-              <option value="image/jpeg">JPEG (92%)</option>
-              <option value="image/webp">WebP (92%)</option>
+              <option value="image/jpeg">JPEG</option>
+              <option value="image/webp">WebP</option>
             </select>
+            {format !== 'image/png' && (
+              <label>
+                Quality {quality}%{' '}
+                <input
+                  type="range"
+                  min="1"
+                  max="100"
+                  value={quality}
+                  onChange={(e) => Q(+e.target.value)}
+                />
+              </label>
+            )}
+            {format === 'image/jpeg' && (
+              <label>
+                Transparency background{' '}
+                <input type="color" value={background} onChange={(e) => B(e.target.value)} />
+              </label>
+            )}
 
             <p className="text-[11px] leading-relaxed text-zinc-500">
-              Re-encoding rewrites pixels and rebuilds the container — AI tags are removed by construction.
+              Re-encoding rewrites pixels and rebuilds the container — AI tags are removed by
+              construction.
             </p>
 
             <button
@@ -313,7 +386,7 @@ export const EditExportPanel: React.FC<EditExportPanelProps> = ({ image, onApply
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
             >
               <Sparkles className="h-4 w-4" />
-              {isApplying ? 'Applying…' : 'Apply Edit & Clean'}
+              {isApplying ? 'Applying…' : 'Apply edit'}
             </button>
           </div>
         </div>
