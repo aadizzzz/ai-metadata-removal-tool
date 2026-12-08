@@ -132,14 +132,14 @@ export const DropZone: React.FC<DropZoneProps> = ({
         </div>
       </div>
 
-      {/* iOS / iPhone Photo Library Warning */}
+      {/* Mobile (iOS & Android) Photo Picker Warning */}
       <div className="flex items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-900">
         <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
         <p className="leading-relaxed">
-          <strong className="font-semibold">Using an iPhone or iPad?</strong> Upload from the{' '}
+          <strong className="font-semibold">Using an iPhone or Android (Pixel)?</strong> Upload from your{' '}
           <strong className="font-semibold">Files</strong> app (<span className="font-medium">Choose File → Browse</span>)
-          instead of <span className="font-medium">Photo Library</span>. iOS Photos often re-encodes images and strips AI
-          metadata before the browser can inspect them.
+          instead of <span className="font-medium">Photo Library / Google Photos</span>. Mobile photo pickers often
+          re-encode or strip AI metadata before the browser can inspect the image.
         </p>
       </div>
 
