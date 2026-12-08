@@ -1,52 +1,180 @@
 {
-  "supported-formats": [
-    "Supported image formats",
-    "JPEG, PNG and WebP support selective removal. The reader looks for known EXIF, XMP, IPTC, text and provenance structures. It can miss unfamiliar fields, nested previews and proprietary metadata.",
-    "HEIC, HEIF, TIFF and AVIF are inspection only. Available fields depend on the secondary reader. Extended JPEG XMP is assembled for inspection. Keep the original when coverage is partial."
-  ],
-  "iphone-metadata": [
-    "Compare iPhone photo imports",
-    "Turn automatic removal off. Save the original file to Files and choose Browse files. Record the original SHA-256 fingerprint. Import the photo again through Photo Library.",
-    "Compare both fingerprints with the desktop original. A mismatch means the delivered bytes differ. It cannot identify which transfer or photo picker changed them. Try transferring the original inside a ZIP."
-  ],
-  "android-metadata": [
-    "Check Android and Pixel photo metadata",
-    "Use Browse files and select a locally saved original. Repeat through Photo library. Android may offer different providers for each route.",
-    "Compare the detected format, size and original fingerprint. If the bytes match but the findings differ, record the browser version and warnings. Test a built-in sample with automatic removal disabled."
-  ],
-  "privacy": [
-    "How PureMeta handles photos",
-    "Image processing runs in your browser. The app loads its own assets and caches them for offline use. It saves theme and automatic removal preferences locally. Image files are not included in the offline cache. Hosting providers may log ordinary page requests.",
-    "Downloading, sharing or saving a report creates another copy outside the app. Reports can contain names, prompts and coordinates. Review them before sharing."
-  ],
-  "gps-remover": [
-    "Remove location metadata",
-    "Choose Create privacy copy to omit common metadata blocks that can contain GPS coordinates. This also removes other details such as authorship, camera settings, orientation and credentials. Inspect the output before downloading.",
-    "Unknown fields, visible landmarks, filenames and information outside the image can still reveal location. Keep an original and check orientation."
-  ],
-  "content-credentials": [
-    "What Content Credentials mean",
-    "A credential can describe camera capture, edits or AI generation. Its presence alone does not establish AI use. PureMeta identifies possible references and does not authenticate signatures.",
-    "Credential removal is off by default. Editing even an unrelated field can invalidate signed history. Preserve originals and follow applicable disclosure requirements."
-  ],
-  "metadata-viewer": [
-    "Read image metadata",
-    "Open File comparison for the original fingerprint and detected file format. Search the inspection panel for a tag or tool name. Expand the secondary reader and raw excerpts to compare interpretations.",
-    "After processing, compare original and current references. The JSON report includes both inspections. CSV lists recognized references. Neither is an exhaustive inventory."
-  ],
-  "exif-remover": [
-    "Remove EXIF from an image",
-    "Selective removal keeps unrelated fields where possible. For broader removal, choose Create privacy copy. It removes standard EXIF blocks including camera details and may change how rotated images display.",
-    "Check the output in a separate viewer. If orientation matters, use the editor to render the intended appearance and review the re-encoded result."
-  ],
-  "how-it-works": [
-    "How image checks work",
-    "PureMeta reads file signatures, checks container boundaries and looks for recognized fields. On export it rescans the result, checks decoding and runs a second metadata reader. These checks cover different parts of the file.",
-    "No recognized references means the supported checks found none. It cannot prove image origin, predict platform labels or guarantee the absence of hidden data. Editing may change pixels and discard metadata."
-  ],
-  "ai-metadata-remover": [
-    "Choose which image metadata to remove",
-    "Load an original and inspect the recognized references. Select the categories you want to remove. Review captions and credits first because matching fields can be removed in full.",
-    "Download the current output or choose a ZIP of outputs. ZIP originals contains unchanged inputs. Automatic removal applies to future eligible imports and remembers its switch on this device."
-  ]
+  "supported-formats": {
+    "title": "Supported image formats",
+    "category": "File formats",
+    "summary": "See which image formats PureMeta can inspect or edit.",
+    "sections": [
+      [
+        "Formats you can edit",
+        "JPEG, PNG and WebP support selective removal. The reader looks for known EXIF, XMP, IPTC, text and provenance fields. Proprietary fields and nested previews may fall outside that coverage."
+      ],
+      [
+        "Formats you can inspect",
+        "HEIC, HEIF, TIFF and AVIF are inspection-only, with results depending on the fields the reader can access. JPEG files with extended XMP can also be inspected, but removal is disabled."
+      ]
+    ],
+    "note": "Check the detected format and inspection status in the workspace before choosing an export.",
+    "related": ["metadata-viewer", "how-it-works"]
+  },
+  "iphone-metadata": {
+    "title": "Compare iPhone photo imports",
+    "category": "Mobile imports",
+    "summary": "Use the original SHA-256 fingerprint to compare Files and Photo Library.",
+    "sections": [
+      [
+        "Import from Files",
+        "Save a copy of the original to Files. Turn off automatic removal in PureMeta, choose Browse files, then copy the original SHA-256 fingerprint under File comparison."
+      ],
+      [
+        "Repeat from Photo Library",
+        "Import the same photo from Photo library. Compare both fingerprints with your desktop original. A mismatch means the browser received different bytes. It doesn’t identify which step changed them."
+      ]
+    ],
+    "note": "If the fingerprints differ, transfer the desktop original in a ZIP and use Import ZIP as a control.",
+    "related": ["android-metadata", "metadata-viewer"]
+  },
+  "android-metadata": {
+    "title": "Check Android and Pixel photo metadata",
+    "category": "Mobile imports",
+    "summary": "Compare the file Chrome receives from each Android photo provider.",
+    "sections": [
+      [
+        "Compare import routes",
+        "Turn off automatic removal. Use Browse files and select a locally saved original. Repeat through Photo library. Android may offer a different provider for each route."
+      ],
+      [
+        "Check the delivered file",
+        "Compare the detected format, byte count and original SHA-256 with desktop. If the bytes match but the findings differ, record the browser version and inspection warnings."
+      ]
+    ],
+    "note": "Run the Pixel Magic Editor sample on both devices to compare the built-in parser with a known input.",
+    "related": ["iphone-metadata", "metadata-viewer"]
+  },
+  "privacy": {
+    "title": "How PureMeta handles photos",
+    "category": "Privacy",
+    "summary": "Learn what stays on your device and what the site measures.",
+    "sections": [
+      [
+        "Image processing",
+        "PureMeta reads and edits your files in the browser. It saves preferences locally and caches app assets for offline use. The offline cache does not contain your images."
+      ],
+      [
+        "Site monitoring",
+        "Vercel Web Analytics records visits to the tool and guides. Vercel Speed Insights measures page performance, such as how quickly a page renders and responds. The monitoring integration does not include your photo contents or inspection reports."
+      ],
+      [
+        "Sharing and reports",
+        "Downloading, sharing or saving a report creates another copy outside the app. Reports can include filenames, prompts and coordinates. Review them before sharing."
+      ]
+    ],
+    "note": "Use Create privacy copy to remove common metadata blocks before sharing an export.",
+    "related": ["gps-remover", "exif-remover"]
+  },
+  "gps-remover": {
+    "title": "Remove location metadata",
+    "category": "Privacy",
+    "summary": "Create a copy that omits common metadata blocks containing location.",
+    "sections": [
+      [
+        "Create a privacy copy",
+        "Import the image and choose Create privacy copy. This removes common carriers for GPS and other location fields. It can also remove authorship, camera settings, orientation and signed credentials."
+      ],
+      [
+        "Inspect the output before sharing",
+        "Check the copy in a separate viewer. Unknown fields, filenames and visible landmarks can still reveal a location."
+      ]
+    ],
+    "note": "Keep the original and double-check the orientation and visible details of the exported copy.",
+    "related": ["exif-remover", "privacy"]
+  },
+  "content-credentials": {
+    "title": "What Content Credentials mean",
+    "category": "Provenance",
+    "summary": "Understand how signed provenance differs from an AI declaration.",
+    "sections": [
+      [
+        "Read credentials in context",
+        "Credentials can describe camera capture, edits or AI generation. Their presence alone does not establish AI use. PureMeta identifies possible references. It does not authenticate signatures."
+      ],
+      [
+        "Decide what to preserve",
+        "Credential removal is off by default. An edit to an unrelated field can still invalidate signed history. Preserve the original when provenance matters."
+      ]
+    ],
+    "note": "Review the inspection findings and any applicable disclosure requirements before removing provenance.",
+    "related": ["how-it-works", "ai-metadata-remover"]
+  },
+  "metadata-viewer": {
+    "title": "Read image metadata",
+    "category": "Inspection",
+    "summary": "Find recognized fields and compare the original with the output.",
+    "sections": [
+      [
+        "Inspect the original",
+        "Open File comparison to see the detected file format and original fingerprint. Search by tag or tool name. Expand the secondary reader and raw excerpts to see what each exposes."
+      ],
+      [
+        "Compare the output",
+        "After processing, compare the original and current findings. The JSON report includes both inspections. CSV lists recognized references. Both reflect the available inspection coverage."
+      ]
+    ],
+    "note": "Save a report when comparing devices, and check its fields before sharing it.",
+    "related": ["how-it-works", "supported-formats"]
+  },
+  "exif-remover": {
+    "title": "Remove EXIF from an image",
+    "category": "Privacy",
+    "summary": "Understand which camera and location details can disappear from an export.",
+    "sections": [
+      [
+        "Choose the type of removal",
+        "Selective removal keeps unrelated fields where possible. Create privacy copy removes standard EXIF blocks and other common metadata carriers, including camera and location details."
+      ],
+      [
+        "Check orientation",
+        "Removing EXIF can change how a photo displays. If the result appears rotated, return to the original and use the editor to render the intended appearance. Review the re-encoded copy."
+      ]
+    ],
+    "note": "Preview the exported file in another viewer before replacing any copy you rely on.",
+    "related": ["gps-remover", "supported-formats"]
+  },
+  "how-it-works": {
+    "title": "How image checks work",
+    "category": "Inspection",
+    "summary": "See how PureMeta inspects input files and checks exports.",
+    "sections": [
+      [
+        "During inspection",
+        "PureMeta identifies the format from the file signature, checks container boundaries and looks for recognized fields."
+      ],
+      [
+        "During export",
+        "PureMeta rescans the processed file, checks that it decodes, and consults a second reader. Metadata-only operations compare encoded image payloads. Re-encoding may change pixels and discard metadata."
+      ],
+      [
+        "Read the result within its coverage",
+        "An inspection can miss unknown or unsupported fields. Findings cannot establish an image’s origin, predict a platform label or guarantee the absence of hidden data."
+      ]
+    ],
+    "note": "Check the coverage statement and warnings alongside the findings.",
+    "related": ["supported-formats", "content-credentials"]
+  },
+  "ai-metadata-remover": {
+    "title": "Choose which image metadata to remove",
+    "category": "Removal",
+    "summary": "Select the fields to remove and review the resulting copy.",
+    "sections": [
+      [
+        "Inspect and select fields",
+        "Load the original, review the detected references and select which categories to remove. A matching caption or credit can be removed in full."
+      ],
+      [
+        "Review and export",
+        "Inspect the current output before downloading. In a batch, ZIP outputs contains processed files and ZIP originals contains unchanged inputs. Automatic removal applies to future eligible imports using the saved options."
+      ]
+    ],
+    "note": "Keep the original and review the recognized references again after processing.",
+    "related": ["metadata-viewer", "content-credentials"]
+  }
 }
