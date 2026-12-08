@@ -96,8 +96,9 @@ export const Workspace: React.FC<WorkspaceProps> = ({
   const handleNativeShare = async (img: ManagedImage) => {
     if (!img.scrubbed) return;
     const cleanName = getCleanFileName(img.fileName);
+    const actualMime = img.scrubbed.cleanedBlob.type || img.analysis.mimeType;
     const shareFile = new File([img.scrubbed.cleanedBlob], cleanName, {
-      type: img.analysis.mimeType,
+      type: actualMime,
     });
 
     if (navigator.canShare && navigator.canShare({ files: [shareFile] })) {
@@ -122,9 +123,20 @@ export const Workspace: React.FC<WorkspaceProps> = ({
     setZipping(true);
     try {
       const zip = new JSZip();
+      const usedNames = new Set<string>();
       for (const img of targets) {
         const bytes = img.scrubbed ? img.scrubbed.cleanedBytes : img.originalBytes;
-        zip.file(getCleanFileName(img.fileName), bytes);
+        let name = img.scrubbed ? getCleanFileName(img.fileName) : img.fileName;
+        if (usedNames.has(name)) {
+          const dot = name.lastIndexOf('.');
+          const base = dot === -1 ? name : name.slice(0, dot);
+          const ext = dot === -1 ? '' : name.slice(dot);
+          let n = 2;
+          while (usedNames.has(`${base} (${n})${ext}`)) n++;
+          name = `${base} (${n})${ext}`;
+        }
+        usedNames.add(name);
+        zip.file(name, bytes);
       }
       const zipBlob = await zip.generateAsync({ type: 'blob' });
       const url = URL.createObjectURL(zipBlob);
@@ -377,30 +389,48 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                 className={`rounded-xl border p-3.5 ${
                   activeRisk === 'CLEAN'
                     ? 'border-emerald-200 bg-emerald-50/70'
-                    : 'border-red-200 bg-red-50/60'
+                    : activeRisk === 'LOW'
+                      ? 'border-amber-200 bg-amber-50/70'
+                      : activeRisk === 'MEDIUM'
+                        ? 'border-amber-300 bg-amber-50'
+                        : 'border-red-200 bg-red-50/60'
                 }`}
               >
                 <div className="flex items-start gap-2.5">
                   {activeRisk === 'CLEAN' ? (
                     <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                  ) : activeRisk === 'LOW' || activeRisk === 'MEDIUM' ? (
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                   ) : (
                     <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
                   )}
                   <div>
                     <p
                       className={`text-xs font-semibold ${
-                        activeRisk === 'CLEAN' ? 'text-emerald-950' : 'text-red-950'
+                        activeRisk === 'CLEAN'
+                          ? 'text-emerald-950'
+                          : activeRisk === 'LOW' || activeRisk === 'MEDIUM'
+                            ? 'text-amber-950'
+                            : 'text-red-950'
                       }`}
                     >
                       {activeRisk === 'CLEAN'
                         ? isCleaned
                           ? 'Instagram-Ready · Verified Clean'
                           : 'Instagram-Ready · No AI Metadata Found'
-                        : 'High Risk: Likely Flagged "AI Info" on Instagram'}
+                        : activeRisk === 'LOW'
+                          ? 'Analysis Incomplete · No Metadata Inspected'
+                          : activeRisk === 'MEDIUM'
+                            ? 'Possible AI Metadata Detected'
+                            : 'High Risk: Likely Flagged "AI Info" on Instagram'}
                     </p>
                     <p
                       className={`mt-1 text-[11px] leading-relaxed ${
-                        activeRisk === 'CLEAN' ? 'text-emerald-800/90' : 'text-red-800/90'
+                        activeRisk === 'CLEAN'
+                          ? 'text-emerald-800/90'
+                          : activeRisk === 'LOW' || activeRisk === 'MEDIUM'
+                            ? 'text-amber-800/90'
+                            : 'text-red-800/90'
                       }`}
                     >
                       {isCleaned && activeFindingsCount === 0
