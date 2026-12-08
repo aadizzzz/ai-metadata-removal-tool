@@ -9,36 +9,43 @@
     <meta name="apple-mobile-web-app-title" content="PureMeta" />
     <meta
       name="description"
-      content="Free AI metadata remover for images. Instantly strip C2PA, IPTC DigitalSourceType, Midjourney, DALL-E, and ChatGPT AI tags 100% on-device while keeping real camera EXIF and pixel quality."
+      content="Free AI metadata remover & raw EXIF inspector. Instantly strip C2PA, IPTC DigitalSourceType, Midjourney, DALL-E, and ChatGPT AI tags 100% on-device while keeping real camera EXIF and pixel quality."
     />
     <meta
       name="keywords"
-      content="AI metadata remover, remove AI metadata from image, strip C2PA metadata, remove Instagram AI info tag, ChatGPT image metadata remover, Midjourney metadata remover, DALL-E metadata remover, IPTC DigitalSourceType remover, EXIF metadata viewer, raw image metadata inspector, PureMeta"
+      content="AI metadata remover, remove AI metadata from image, strip C2PA metadata, remove Instagram AI info tag, ChatGPT image metadata remover, Midjourney metadata remover, DALL-E metadata remover, Stable Diffusion metadata remover, IPTC DigitalSourceType remover, EXIF metadata viewer, raw image metadata inspector, C2PA remover online, remove AI watermark metadata, PureMeta"
     />
-    <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
+    <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+    <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large" />
+    <meta name="bingbot" content="index, follow" />
     <meta name="author" content="PureMeta" />
+    <meta name="application-name" content="PureMeta" />
     <link rel="canonical" href="https://puremeta-inky.vercel.app/" />
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:url" content="https://puremeta-inky.vercel.app/" />
     <meta property="og:site_name" content="PureMeta" />
-    <meta property="og:title" content="AI Metadata Remover — Strip C2PA &amp; AI Tags Free | PureMeta" />
+    <meta property="og:title" content="AI Metadata Remover — Strip C2PA, EXIF &amp; AI Tags Free | PureMeta" />
     <meta
       property="og:description"
       content="Free, 100% on-device AI metadata remover. Strip C2PA, IPTC DigitalSourceType, and generative AI tags while keeping your camera EXIF and pixels intact."
     />
+    <meta property="og:image" content="https://puremeta-inky.vercel.app/icon.svg" />
+    <meta property="og:image:alt" content="PureMeta — Surgical AI Metadata Scrubber" />
 
     <!-- Twitter Card -->
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://puremeta-inky.vercel.app/" />
-    <meta name="twitter:title" content="AI Metadata Remover — Strip C2PA &amp; AI Tags Free | PureMeta" />
+    <meta name="twitter:title" content="AI Metadata Remover — Strip C2PA, EXIF &amp; AI Tags Free | PureMeta" />
     <meta
       name="twitter:description"
       content="Free, 100% on-device AI metadata remover. Strip C2PA, IPTC DigitalSourceType, and generative AI tags while keeping your camera EXIF intact."
     />
+    <meta name="twitter:image" content="https://puremeta-inky.vercel.app/icon.svg" />
 
-    <!-- Structured Data (JSON-LD) -->
+    <!-- Structured Data: WebApplication -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -47,6 +54,7 @@
         "url": "https://puremeta-inky.vercel.app/",
         "applicationCategory": "MultimediaApplication",
         "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript. Works offline in modern browsers.",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -57,9 +65,69 @@
           "Strip IPTC DigitalSourceType and XMP AI tags",
           "Remove AI software signatures and prompts",
           "Inspect raw EXIF, XMP, IPTC, and binary segments",
+          "Platform Readiness check for Instagram, Threads, Facebook, TikTok, and X",
+          "Built-in Crop, Resize, Rotate, Enhance, and Re-encode tools",
           "100% client-side with zero uploads and zero quality loss"
         ],
         "description": "Free, 100% on-device AI metadata remover for JPEG, PNG, and WebP images. Removes C2PA, IPTC DigitalSourceType, and generative AI tags while preserving authentic camera EXIF."
+      }
+    </script>
+
+    <!-- Structured Data: FAQPage -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How do I remove AI metadata from an image without losing quality?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Upload your JPEG, PNG, or WebP image to PureMeta and click Strip AI Metadata. PureMeta surgically removes C2PA, IPTC DigitalSourceType, and AI software tags directly in your browser without re-encoding pixels."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does PureMeta remove the Instagram AI Info label?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "PureMeta removes the C2PA Content Credentials, IPTC DigitalSourceType, and XMP/EXIF generative AI tags that Meta platforms (Instagram, Threads, Facebook) and TikTok inspect to apply AI Info labels."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Are my photos uploaded to a server?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. PureMeta runs 100% on-device in your browser. Zero images or metadata are ever uploaded to any server."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I inspect all raw metadata in my photo?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Open the Raw Metadata tab in the Metadata Forensic Ledger to view every EXIF, XMP, IPTC, C2PA, comment, and ICC chunk in the file."
+            }
+          }
+        ]
+      }
+    </script>
+
+    <!-- Structured Data: BreadcrumbList -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "PureMeta AI Metadata Remover",
+            "item": "https://puremeta-inky.vercel.app/"
+          }
+        ]
       }
     </script>
 
