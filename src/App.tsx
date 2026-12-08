@@ -136,7 +136,7 @@ export function App() {
         const shouldAutoScrub =
           autoStrip && (analysis.aiFindings.length > 0 || (options.stripGps && analysis.hasGps));
         const scrubbed = shouldAutoScrub
-          ? scrubAiMetadata(bytes, file.name, width, height, options)
+          ? scrubAiMetadata(bytes, width, height, options)
           : null;
 
         parsedItems.push({

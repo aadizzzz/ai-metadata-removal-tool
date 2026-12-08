@@ -84,7 +84,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
         <input
           ref={inputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+          accept="*/*"
           multiple
           onChange={handleInputChange}
           className="hidden"

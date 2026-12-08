@@ -188,7 +188,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
             <input
               ref={addInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+              accept="*/*"
               multiple
               onChange={(e) => {
                 const files = e.target.files ? Array.from(e.target.files) : [];

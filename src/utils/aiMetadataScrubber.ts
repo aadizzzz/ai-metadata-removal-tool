@@ -154,6 +154,12 @@ export function detectImageFormat(bytes: Uint8Array): ImageFormat {
   ) {
     return 'WEBP';
   }
+  if (bytes.length >= 12 && bytesToAscii(bytes, 4, 8) === 'ftyp') {
+    const brand = bytesToAscii(bytes, 8, 12).toLowerCase();
+    if (['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'].includes(brand)) {
+      return 'HEIC';
+    }
+  }
   return 'UNKNOWN';
 }
 
@@ -1693,8 +1699,18 @@ function processWebp(
 }
 
 // --- Risk Calculation ---
-function computeRisk(aiFindings: AiFinding[]): { riskLevel: RiskLevel; riskSummary: string } {
+function computeRisk(
+  aiFindings: AiFinding[],
+  hasMetadata: boolean
+): { riskLevel: RiskLevel; riskSummary: string } {
   if (aiFindings.length === 0) {
+    if (!hasMetadata) {
+      return {
+        riskLevel: 'LOW',
+        riskSummary:
+          'No metadata segments found in this file — it may have been stripped by a mobile photo picker or messaging app.',
+      };
+    }
     return {
       riskLevel: 'CLEAN',
       riskSummary: 'No AI metadata triggers found — ready for Instagram & social uploads.',
@@ -1717,6 +1733,7 @@ function getMimeType(format: ImageFormat): string {
   if (format === 'JPEG') return 'image/jpeg';
   if (format === 'PNG') return 'image/png';
   if (format === 'WEBP') return 'image/webp';
+  if (format === 'HEIC') return 'image/heic';
   return 'application/octet-stream';
 }
 
@@ -1757,7 +1774,10 @@ export function analyzeImageBytes(
 
   // Deduplicate preserved fields by id
   const uniquePreserved = Array.from(new Map(preservedFields.map((p) => [p.id, p])).values());
-  const { riskLevel, riskSummary } = computeRisk(aiFindings);
+  const hasMetadata =
+    preservedFields.length > 0 ||
+    segments.some((s) => !['IHDR', 'IDAT', 'IEND', 'VP8 ', 'VP8L', 'VP8X', 'SOI', 'EOI', 'SOS'].includes(s.name));
+  const { riskLevel, riskSummary } = computeRisk(aiFindings, hasMetadata);
 
   return {
     format,

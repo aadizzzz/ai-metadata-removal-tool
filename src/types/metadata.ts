@@ -1,4 +1,4 @@
-export type ImageFormat = 'JPEG' | 'PNG' | 'WEBP' | 'UNKNOWN';
+export type ImageFormat = 'JPEG' | 'PNG' | 'WEBP' | 'HEIC' | 'UNKNOWN';
 
 export type AiCategory =
   | 'C2PA / Content Credentials'
