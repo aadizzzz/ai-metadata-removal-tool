@@ -274,6 +274,39 @@ export function App() {
     );
   }, [options]);
 
+  const handleApplyEdit = useCallback(
+    async (id: string, blob: Blob, fileName: string, width: number, height: number) => {
+      const buffer = await blob.arrayBuffer();
+      const cleanedBytes = new Uint8Array(buffer);
+      const cleanedUrl = URL.createObjectURL(blob);
+      const verification = analyzeImageBytes(cleanedBytes, width, height, options);
+
+      setImages((prev) =>
+        prev.map((img) => {
+          if (img.id !== id) return img;
+          if (img.scrubbed?.cleanedUrl) {
+            URL.revokeObjectURL(img.scrubbed.cleanedUrl);
+          }
+          return {
+            ...img,
+            fileName,
+            scrubbed: {
+              cleanedBytes,
+              cleanedBlob: blob,
+              cleanedUrl,
+              cleanedSize: cleanedBytes.length,
+              bytesRemoved: Math.max(0, img.originalBytes.length - cleanedBytes.length),
+              removedCount: img.analysis.aiFindings.length,
+              verification,
+            },
+            status: 'cleaned',
+          };
+        })
+      );
+    },
+    [options]
+  );
+
   const handleRemoveImage = useCallback(
     (id: string) => {
       setImages((prev) => {
@@ -375,6 +408,7 @@ export function App() {
               onChangeOptions={handleChangeOptions}
               onScrubOne={handleScrubOne}
               onScrubAll={handleScrubAll}
+              onApplyEdit={handleApplyEdit}
             />
           </div>
         )}

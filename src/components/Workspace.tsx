@@ -18,6 +18,7 @@ import {
 import { ManagedImage, ScrubOptions } from '../types/metadata';
 import { formatBytes, getCleanFileName } from '../utils/aiMetadataScrubber';
 import { MetadataLedger } from './MetadataLedger';
+import { EditExportPanel } from './EditExportPanel';
 
 interface WorkspaceProps {
   images: ManagedImage[];
@@ -32,6 +33,7 @@ interface WorkspaceProps {
   onChangeOptions: (next: ScrubOptions) => void;
   onScrubOne: (id: string) => void;
   onScrubAll: () => void;
+  onApplyEdit: (id: string, blob: Blob, fileName: string, width: number, height: number) => Promise<void>;
 }
 
 export const Workspace: React.FC<WorkspaceProps> = ({
@@ -47,6 +49,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
   onChangeOptions,
   onScrubOne,
   onScrubAll,
+  onApplyEdit,
 }) => {
   const addInputRef = useRef<HTMLInputElement>(null);
   const [zipping, setZipping] = useState(false);
@@ -584,7 +587,10 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 
         {/* RIGHT COLUMN (7 cols): Forensic Metadata Ledger */}
         <div className="lg:col-span-7">
-          <MetadataLedger image={activeImage} options={options} />
+          <div className="space-y-4">
+            <EditExportPanel image={activeImage} onApplyEdit={onApplyEdit} />
+            <MetadataLedger image={activeImage} options={options} />
+          </div>
         </div>
       </div>
     </div>
