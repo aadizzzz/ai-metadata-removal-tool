@@ -1,0 +1,18 @@
+{
+  "name": "PureMeta — Surgical AI Metadata Scrubber",
+  "short_name": "PureMeta",
+  "description": "Free, offline surgical AI metadata remover for images. Strip C2PA, IPTC DigitalSourceType, and Generative AI tags while preserving real camera EXIF.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAFAFA",
+  "theme_color": "#FAFAFA",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
