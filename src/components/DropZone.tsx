@@ -1,5 +1,13 @@
 import React, { useRef, useState } from 'react';
-import { Upload, Image as ImageIcon, AlertCircle, Sparkles, Loader2, Film, Smartphone } from 'lucide-react';
+import {
+  Upload,
+  Image as ImageIcon,
+  AlertCircle,
+  Sparkles,
+  Loader2,
+  Film,
+  Smartphone,
+} from 'lucide-react';
 import { SAMPLE_PRESETS, SamplePreset } from '../utils/sampleImageBuilder';
 
 interface DropZoneProps {
@@ -137,8 +145,9 @@ export const DropZone: React.FC<DropZoneProps> = ({
         <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
         <p className="leading-relaxed">
           <strong className="font-semibold">Using an iPhone or Android (Pixel)?</strong> Upload from your{' '}
-          <strong className="font-semibold">Files</strong> app (<span className="font-medium">Choose File → Browse</span>)
-          instead of <span className="font-medium">Photo Library / Google Photos</span>. Mobile photo pickers often
+          <strong className="font-semibold">Files</strong> app (
+          <span className="font-medium">Choose File → Browse</span>) instead of{' '}
+          <span className="font-medium">Photo Library / Google Photos</span>. Mobile photo pickers may
           re-encode or strip AI metadata before the browser can inspect the image.
         </p>
       </div>
@@ -165,9 +174,9 @@ export const DropZone: React.FC<DropZoneProps> = ({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-blue-600" />
-            <span className="text-xs font-semibold text-zinc-900">Try with a real test photo</span>
+            <span className="text-xs font-semibold text-zinc-900">Try a synthetic sample</span>
             <span className="hidden text-xs text-zinc-500 md:inline">
-              — embedded with real C2PA, IPTC DigitalSourceType &amp; camera EXIF
+              — generated locally with example metadata
             </span>
           </div>
         </div>

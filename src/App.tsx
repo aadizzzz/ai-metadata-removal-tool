@@ -1,44 +1,40 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Analytics } from '@vercel/analytics/react';
-import { SpeedInsights } from '@vercel/speed-insights/react';
+import { useCallback, useEffect, useState, useRef } from 'react';
+import { inspect, transform, release, unpack, limit } from './utils/client';
+import { eligible } from './utils/pipeline';
 import { Header } from './components/Header';
 import { DropZone } from './components/DropZone';
 import { Workspace } from './components/Workspace';
 import { InfoStrip } from './components/InfoStrip';
 import { InstallAppModal } from './components/InstallAppModal';
 import { ManagedImage, ScrubOptions } from './types/metadata';
-import {
-  analyzeImageBytes,
-  computeSha256,
-  DEFAULT_SCRUB_OPTIONS,
-  detectImageFormat,
-  scrubAiMetadata,
-} from './utils/aiMetadataScrubber';
-import { generateSampleFile, SAMPLE_PRESETS, SamplePreset } from './utils/sampleImageBuilder';
+import { DEFAULT_SCRUB_OPTIONS } from './utils/aiMetadataScrubber';
+import { generateSampleFile, SamplePreset } from './utils/sampleImageBuilder';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-async function getImageDimensions(url: string): Promise<{ width: number; height: number }> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-    img.onerror = () => resolve({ width: 0, height: 0 });
-    img.src = url;
-  });
-}
-
-function isVideoFile(file: File): boolean {
-  if (file.type.startsWith('video/')) return true;
-  return /\.(mp4|mov|m4v|webm|mkv|avi|3gp)$/i.test(file.name);
-}
-
 export function App() {
   const [images, setImages] = useState<ManagedImage[]>([]);
   const [selectedId, setSelectedId] = useState<string>('');
-  const [options, setOptions] = useState<ScrubOptions>(DEFAULT_SCRUB_OPTIONS);
+  const [options, setOptions] = useState<ScrubOptions>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('puremeta-options') || 'null');
+      if (saved && Object.keys(DEFAULT_SCRUB_OPTIONS).every((k) => typeof saved[k] === 'boolean'))
+        return saved;
+    } catch {
+      /* unavailable storage */
+    }
+    return DEFAULT_SCRUB_OPTIONS;
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('puremeta-options', JSON.stringify(options));
+    } catch {
+      /* unavailable storage */
+    }
+  }, [options]);
   const [rejectedMessage, setRejectedMessage] = useState<string | null>(null);
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -109,238 +105,102 @@ export function App() {
     };
   }, []);
 
-  const ingestFiles = useCallback(
-    async (
-      incomingFiles: File[],
-      sampleMeta?: { isSample: boolean; sampleLabel: string }
-    ) => {
-      const videoFiles = incomingFiles.filter(isVideoFile);
-      const nonVideoFiles = incomingFiles.filter((f) => !isVideoFile(f));
-
-      const unsupportedNames: string[] = [];
-      const parsedItems: ManagedImage[] = [];
-
-      for (const file of nonVideoFiles) {
-        const buffer = await file.arrayBuffer();
-        const bytes = new Uint8Array(buffer);
-        const fmt = detectImageFormat(bytes);
-
-        if (fmt === 'UNKNOWN') {
-          unsupportedNames.push(file.name);
-          continue;
-        }
-
-        const previewUrl = URL.createObjectURL(file);
-        const [{ width, height }, sha256] = await Promise.all([
-          getImageDimensions(previewUrl),
-          computeSha256(bytes),
-        ]);
-        const analysis = analyzeImageBytes(bytes, width, height, options);
-
-        const shouldAutoScrub =
-          autoStrip && (analysis.aiFindings.length > 0 || (options.stripGps && analysis.hasGps));
-        const scrubbed = shouldAutoScrub
-          ? scrubAiMetadata(bytes, width, height, options)
-          : null;
-
-        parsedItems.push({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-          fileName: file.name,
-          originalFile: file,
-          originalBytes: bytes,
-          previewUrl,
-          analysis,
-          scrubbed,
-          status: scrubbed
-            ? 'cleaned'
-            : analysis.aiFindings.length === 0
-              ? 'already_clean'
-              : 'analyzed',
-          sha256,
-          isSample: sampleMeta?.isSample,
-          sampleLabel: sampleMeta?.sampleLabel,
-        });
-      }
-
-      if (videoFiles.length > 0) {
-        setRejectedMessage(
-          `Skipped ${videoFiles.length} video file${videoFiles.length > 1 ? 's' : ''} (${videoFiles
-            .map((v) => v.name)
-            .slice(0, 2)
-            .join(', ')}). PureMeta is strictly for images (JPEG, PNG, WebP) — video AI detection is subjective and varies by platform.`
-        );
-      } else if (unsupportedNames.length > 0) {
-        setRejectedMessage(
-          `Unsupported format skipped (${unsupportedNames.slice(0, 2).join(', ')}). Please upload JPEG, PNG, or WebP images.`
-        );
-      } else {
-        setRejectedMessage(null);
-      }
-
-      if (parsedItems.length > 0) {
-        setImages((prev) => [...prev, ...parsedItems]);
-        setSelectedId(parsedItems[0].id);
-      }
-    },
-    [autoStrip, options]
-  );
-
-  // Global clipboard paste support (Ctrl+V / Cmd+V)
-  useEffect(() => {
-    const handlePaste = (e: ClipboardEvent) => {
-      const items = e.clipboardData?.items;
-      if (!items) return;
-      const files: File[] = [];
-      for (const item of Array.from(items)) {
-        if (item.kind === 'file') {
-          const f = item.getAsFile();
-          if (f) files.push(f);
-        }
-      }
-      if (files.length > 0) {
-        void ingestFiles(files);
-      }
-    };
-    window.addEventListener('paste', handlePaste);
-    return () => window.removeEventListener('paste', handlePaste);
-  }, [ingestFiles]);
-
-  const handleLoadSample = useCallback(
-    async (presetId: SamplePreset['id']) => {
-      const preset = SAMPLE_PRESETS.find((p) => p.id === presetId);
-      const file = await generateSampleFile(presetId);
-      await ingestFiles([file], {
-        isSample: true,
-        sampleLabel: preset?.label ?? 'Sample',
-      });
-    },
-    [ingestFiles]
-  );
-
-  const handleChangeOptions = useCallback((nextOptions: ScrubOptions) => {
-    setOptions(nextOptions);
-    // Re-evaluate segment actions with updated options
-    setImages((prev) =>
-      prev.map((img) => ({
-        ...img,
-        analysis: analyzeImageBytes(
-          img.originalBytes,
-          img.analysis.width,
-          img.analysis.height,
-          nextOptions
-        ),
-      }))
-    );
-  }, []);
-
-  const handleScrubOne = useCallback(
-    (id: string) => {
-      setImages((prev) =>
-        prev.map((img) => {
-          if (img.id !== id) return img;
-          const targetBytes = img.isEdited && img.scrubbed ? img.scrubbed.cleanedBytes : img.originalBytes;
-          const targetW = img.isEdited && img.scrubbed ? img.scrubbed.verification.width : img.analysis.width;
-          const targetH = img.isEdited && img.scrubbed ? img.scrubbed.verification.height : img.analysis.height;
-          if (img.scrubbed?.cleanedUrl) {
-            URL.revokeObjectURL(img.scrubbed.cleanedUrl);
+  const lock = useRef<AbortController | null>(null);
+  const [progress, setProgress] = useState('');
+  async function task(fn: (signal: AbortSignal, errors: string[]) => Promise<void>) {
+    if (lock.current) return;
+    const controller = new AbortController();
+    lock.current = controller;
+    setProgress('Preparing�');
+    setRejectedMessage(null);
+    const errors: string[] = [];
+    try {
+      await fn(controller.signal, errors);
+    } catch (e) {
+      errors.push(String(e));
+    } finally {
+      if (controller.signal.aborted) errors.push('Cancelled. Completed items remain available.');
+      setRejectedMessage(errors.join(' ') || null);
+      lock.current = null;
+      setProgress('');
+    }
+  }
+  async function ingestFiles(files: File[], source = 'Files or drop') {
+    await task(async (signal, errors) => {
+      let used = images.reduce((n, i) => n + i.originalFile.size, 0),
+        count = images.length;
+      for (const input of files) {
+        if (signal.aborted) break;
+        try {
+          setProgress('Opening ' + input.name);
+          for await (const file of unpack(input, signal)) {
+            signal.throwIfAborted();
+            if (used + file.size > limit || count >= 100)
+              throw Error('Queue limit is 96 MiB or 100 images. Export and clear the queue first.');
+            setProgress('Inspecting ' + (count + 1) + ' � ' + file.name);
+            try {
+              let item = await inspect(file, file === input ? source : 'ZIP', options, signal);
+              if (autoStrip && eligible(item, options))
+                try {
+                  item = await transform(item, 'strip', options, signal);
+                } catch (e) {
+                  errors.push(file.name + ' auto removal failed. ' + e);
+                }
+              if (signal.aborted) {
+                release(item);
+                break;
+              }
+              used += file.size;
+              count++;
+              setImages((prev) => [...prev, item]);
+              setSelectedId(item.id);
+            } catch (e) {
+              errors.push(file.name + ' � ' + e);
+            }
           }
-          const scrubbed = scrubAiMetadata(targetBytes, targetW, targetH, options);
-          return {
-            ...img,
-            scrubbed,
-            status: 'cleaned',
-          };
-        })
-      );
-    },
-    [options]
-  );
-
-  const handleScrubAll = useCallback(() => {
-    setImages((prev) =>
-      prev.map((img) => {
-        const targetBytes = img.isEdited && img.scrubbed ? img.scrubbed.cleanedBytes : img.originalBytes;
-        const targetW = img.isEdited && img.scrubbed ? img.scrubbed.verification.width : img.analysis.width;
-        const targetH = img.isEdited && img.scrubbed ? img.scrubbed.verification.height : img.analysis.height;
-        if (img.scrubbed?.cleanedUrl) {
-          URL.revokeObjectURL(img.scrubbed.cleanedUrl);
+        } catch (e) {
+          errors.push(input.name + ' � ' + e);
         }
-        const scrubbed = scrubAiMetadata(targetBytes, targetW, targetH, options);
-        return {
-          ...img,
-          scrubbed,
-          status: 'cleaned',
-        };
-      })
-    );
-  }, [options]);
-
-  const handleApplyEdit = useCallback(
-    async (id: string, blob: Blob, fileName: string, width: number, height: number) => {
-      const buffer = await blob.arrayBuffer();
-      const cleanedBytes = new Uint8Array(buffer);
-      const cleanedUrl = URL.createObjectURL(blob);
-      const verification = analyzeImageBytes(cleanedBytes, width, height, options);
-
-      setImages((prev) =>
-        prev.map((img) => {
-          if (img.id !== id) return img;
-          if (img.scrubbed?.cleanedUrl) {
-            URL.revokeObjectURL(img.scrubbed.cleanedUrl);
-          }
-          return {
-            ...img,
-            fileName,
-            isEdited: true,
-            scrubbed: {
-              cleanedBytes,
-              cleanedBlob: blob,
-              cleanedUrl,
-              cleanedSize: cleanedBytes.length,
-              bytesRemoved: Math.max(0, img.originalBytes.length - cleanedBytes.length),
-              removedCount: img.analysis.aiFindings.length,
-              verification,
-            },
-            status: 'cleaned',
-          };
-        })
-      );
-    },
-    [options]
-  );
-
-  const handleRemoveImage = useCallback(
-    (id: string) => {
-      setImages((prev) => {
-        const target = prev.find((i) => i.id === id);
-        if (target) {
-          URL.revokeObjectURL(target.previewUrl);
-          if (target.scrubbed?.cleanedUrl) {
-            URL.revokeObjectURL(target.scrubbed.cleanedUrl);
-          }
-        }
-        const remaining = prev.filter((i) => i.id !== id);
-        if (selectedId === id) {
-          setSelectedId(remaining[0]?.id ?? '');
-        }
-        return remaining;
-      });
-    },
-    [selectedId]
-  );
-
-  const handleClearAll = useCallback(() => {
-    images.forEach((img) => {
-      URL.revokeObjectURL(img.previewUrl);
-      if (img.scrubbed?.cleanedUrl) {
-        URL.revokeObjectURL(img.scrubbed.cleanedUrl);
       }
     });
-    setImages([]);
-    setSelectedId('');
+  }
+  useEffect(() => {
+    const paste = (e: ClipboardEvent) => {
+      const files = Array.from(e.clipboardData?.files ?? []);
+      if (files.length) void ingestFiles(files, 'Clipboard');
+    };
+    window.addEventListener('paste', paste);
+    return () => window.removeEventListener('paste', paste);
+  });
+  async function processItems(items: ManagedImage[], mode: 'strip' | 'edit' | 'privacy', blob?: Blob) {
+    await task(async (signal, errors) => {
+      for (const i of items) {
+        if (signal.aborted) break;
+        setProgress('Processing ' + i.fileName);
+        try {
+          const next = await transform(i, mode, options, signal, blob);
+          if (i.scrubbed) URL.revokeObjectURL(i.scrubbed.cleanedUrl);
+          setImages((prev) => prev.map((x) => (x.id === i.id ? next : x)));
+        } catch (e) {
+          errors.push(i.fileName + ' � Output unchanged. ' + e);
+        }
+      }
+    });
+  }
+  function remove(id?: string) {
+    images.filter((i) => !id || i.id === id).forEach(release);
+    const remaining = id ? images.filter((i) => i.id !== id) : [];
+    setImages(remaining);
+    setSelectedId(remaining.find((i) => i.id === selectedId)?.id ?? remaining[0]?.id ?? '');
     setRejectedMessage(null);
-  }, [images]);
-
+  }
+  async function handleLoadSample(id: SamplePreset['id']) {
+    try {
+      await ingestFiles([await generateSampleFile(id)], 'Synthetic sample');
+    } catch (e) {
+      setRejectedMessage(String(e));
+    }
+  }
   const handleTriggerNativeInstall = async () => {
     if (!deferredPrompt) return;
     await deferredPrompt.prompt();
@@ -364,58 +224,84 @@ export function App() {
         {/* Compact Authoritative Hero */}
         <section className="mb-8 max-w-2xl">
           <h1 className="text-3xl font-bold tracking-tight text-zinc-950 sm:text-4xl">
-            Strip AI tags. Keep your camera.
+            AI Metadata Remover
           </h1>
-          <p className="mt-2.5 text-sm leading-relaxed text-zinc-600 sm:text-base">
-            Surgically deletes <span className="font-medium text-zinc-900">C2PA</span>,{' '}
-            <span className="font-medium text-zinc-900">IPTC DigitalSourceType</span>, and generative edit metadata
-            from your photos—so enhanced shots don&apos;t get unfairly flagged as &ldquo;AI Info&rdquo; on Instagram.
-            Authentic camera EXIF and pixels stay 100% untouched.
+          <p className="mt-2 text-zinc-600">
+            Inspect image metadata and remove selected fields on this device. Keep the original for
+            comparison. Metadata alone cannot establish how a photo was made or predict a platform label.
           </p>
         </section>
-
-        {/* Primary Utility: Either DropZone (Empty State) or Precision Workspace */}
-        {images.length === 0 ? (
-          <DropZone
-            onFilesSelected={(files) => void ingestFiles(files)}
-            onLoadSample={handleLoadSample}
-            rejectedMessage={rejectedMessage}
-            onClearRejected={() => setRejectedMessage(null)}
-          />
-        ) : (
-          <div className="space-y-4">
-            {rejectedMessage && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-                <span>{rejectedMessage}</span>
-                <button
-                  type="button"
-                  onClick={() => setRejectedMessage(null)}
-                  className="shrink-0 font-semibold underline"
-                >
-                  Dismiss
-                </button>
-              </div>
-            )}
-
-            <Workspace
-              images={images}
-              selectedId={selectedId}
-              options={options}
-              autoStrip={autoStrip}
-              onToggleAutoStrip={handleToggleAutoStrip}
-              onSelectImage={setSelectedId}
-              onAddFiles={(files) => void ingestFiles(files)}
-              onRemoveImage={handleRemoveImage}
-              onClearAll={handleClearAll}
-              onChangeOptions={handleChangeOptions}
-              onScrubOne={handleScrubOne}
-              onScrubAll={handleScrubAll}
-              onApplyEdit={handleApplyEdit}
-            />
+        {progress && (
+          <div role="status" className="mb-4 break-all">
+            {progress}{' '}
+            <button className="underline" onClick={() => lock.current?.abort()}>
+              Cancel
+            </button>
           </div>
         )}
+        <fieldset disabled={!!progress} className="min-w-0">
+          {!images.length && (
+            <label className="mb-4 flex gap-2 text-sm">
+              <input type="checkbox" checked={autoStrip} onChange={handleToggleAutoStrip} />
+              Automatic removal on import � turn off to compare originals
+            </label>
+          )}
+          <div className="mb-4 flex flex-wrap gap-2">
+            {['Browse files', 'Photo library', 'Import ZIP'].map((label, n) => (
+              <label key={label} className="pm-button cursor-pointer focus-within:ring">
+                {label}
+                <input
+                  className="sr-only"
+                  type="file"
+                  multiple
+                  accept={['', 'image/*', '.zip,application/zip'][n]}
+                  onChange={(e) => {
+                    void ingestFiles(Array.from(e.target.files ?? []), label);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+          {/* Primary Utility: Either DropZone (Empty State) or Precision Workspace */}
+          {images.length === 0 ? (
+            <DropZone
+              onFilesSelected={(files) => void ingestFiles(files)}
+              onLoadSample={handleLoadSample}
+              rejectedMessage={rejectedMessage}
+              onClearRejected={() => setRejectedMessage(null)}
+            />
+          ) : (
+            <div className="space-y-4">
+              {rejectedMessage && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                  <span>{rejectedMessage}</span>
+                  <button
+                    type="button"
+                    onClick={() => setRejectedMessage(null)}
+                    className="shrink-0 font-semibold underline"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
 
-        {/* Concise Technical Explainer */}
+              <Workspace
+                images={images}
+                selectedId={selectedId}
+                options={options}
+                autoStrip={autoStrip}
+                onToggleAutoStrip={handleToggleAutoStrip}
+                onSelectImage={setSelectedId}
+                onRemoveImage={remove}
+                onClearAll={() => remove()}
+                onChangeOptions={setOptions}
+                onProcess={processItems}
+              />
+            </div>
+          )}
+        </fieldset>
+        \n {/* Concise Technical Explainer */}
         <InfoStrip />
       </main>
 
@@ -423,12 +309,10 @@ export function App() {
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-5 text-xs text-zinc-500 sm:flex-row sm:px-6">
           <div className="text-center sm:text-left">
             <p>
-              <strong className="font-semibold text-zinc-800">PureMeta</strong> — Free, client-side surgical AI metadata
-              scrubber for still photography.
+              <strong className="font-semibold text-zinc-800">PureMeta</strong> — Free, client-side
+              surgical AI metadata scrubber for still photography.
             </p>
-            <p className="mt-1 text-[11px] text-zinc-400">
-              Built by creators who care about privacy, authentic photography, and keeping your camera EXIF intact.
-            </p>
+            <p className="mt-1 text-[11px] text-zinc-400">Review each export before sharing.</p>
           </div>
           <p className="font-mono text-[11px] text-zinc-400">
             Zero uploads · Zero quality loss · Images only
@@ -443,8 +327,6 @@ export function App() {
         onTriggerInstall={handleTriggerNativeInstall}
         isInstalled={isInstalled}
       />
-      <Analytics />
-      <SpeedInsights />
     </div>
   );
 }

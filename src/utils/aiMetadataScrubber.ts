@@ -1,43 +1,27 @@
-import {
+import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
+import { Inflate, deflate } from 'pako';
+import { check, join, frames } from './containers.ts';
+import type {
   AiFinding,
   BinarySegmentInfo,
   ImageAnalysisResult,
   ImageFormat,
   PreservedField,
   RawMetadataEntry,
-  RiskLevel,
-  ScrubbedResult,
   ScrubOptions,
 } from '../types/metadata';
 
 export const DEFAULT_SCRUB_OPTIONS: ScrubOptions = {
-  stripC2pa: true,
+  stripC2pa: false,
   stripIptcXmpAi: true,
   stripAiSoftwareAndPrompts: true,
-  stripGps: false,
 };
 
 const textDecoder = new TextDecoder('utf-8', { fatal: false });
 const textEncoder = new TextEncoder();
 
 // --- CRC32 for PNG Chunk Rebuilding ---
-const CRC_TABLE = new Uint32Array(256);
-for (let n = 0; n < 256; n++) {
-  let c = n;
-  for (let k = 0; k < 8; k++) {
-    c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-  }
-  CRC_TABLE[n] = c >>> 0;
-}
-
-function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) {
-    crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
+import { crc32 } from './containers.ts';
 function bytesToAscii(bytes: Uint8Array, start = 0, end = bytes.length): string {
   let out = '';
   const limit = Math.min(end, bytes.length);
@@ -156,10 +140,12 @@ export function detectImageFormat(bytes: Uint8Array): ImageFormat {
   }
   if (bytes.length >= 12 && bytesToAscii(bytes, 4, 8) === 'ftyp') {
     const brand = bytesToAscii(bytes, 8, 12).toLowerCase();
+    if (['avif', 'avis'].includes(brand)) return 'AVIF';
     if (['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'].includes(brand)) {
       return 'HEIC';
     }
   }
+  if (['II*\0', 'MM\0*'].includes(bytesToAscii(bytes, 0, 4))) return 'TIFF';
   return 'UNKNOWN';
 }
 
@@ -183,30 +169,29 @@ function parseAndScrubTiffExif(
   tiffBytes: Uint8Array,
   segmentLabel: string,
   options: ScrubOptions,
-  applyScrub: boolean
+  applyScrub: boolean,
 ): ExifInspection {
   const preserved: PreservedField[] = [];
   const aiFindings: AiFinding[] = [];
   let hasGps = false;
   let modified = false;
-  const output = new Uint8Array(tiffBytes);
+  const output = applyScrub ? new Uint8Array(tiffBytes) : tiffBytes;
 
   if (tiffBytes.length < 8) {
-    return { preserved, aiFindings, hasGps, cleanedExifPayload: output, modified };
+    throw Error('Invalid TIFF header');
   }
 
   const byteOrder = bytesToAscii(tiffBytes, 0, 2);
   const littleEndian = byteOrder === 'II';
   if (!littleEndian && byteOrder !== 'MM') {
-    return { preserved, aiFindings, hasGps, cleanedExifPayload: output, modified };
+    throw Error('Invalid TIFF header');
   }
 
   const view = new DataView(tiffBytes.buffer, tiffBytes.byteOffset, tiffBytes.byteLength);
-  const outView = new DataView(output.buffer, output.byteOffset, output.byteLength);
 
   const magic = view.getUint16(2, littleEndian);
   if (magic !== 42) {
-    return { preserved, aiFindings, hasGps, cleanedExifPayload: output, modified };
+    throw Error('Invalid TIFF header');
   }
 
   const ifd0Offset = view.getUint32(4, littleEndian);
@@ -222,7 +207,11 @@ function parseAndScrubTiffExif(
     10: 8, // SRATIONAL
   };
 
-  function getValueRange(entryOffset: number, type: number, count: number): { start: number; byteLen: number } | null {
+  function getValueRange(
+    entryOffset: number,
+    type: number,
+    count: number,
+  ): { start: number; byteLen: number } | null {
     const unit = typeSize[type];
     if (!unit) return null;
     const byteLen = unit * count;
@@ -230,11 +219,15 @@ function parseAndScrubTiffExif(
       return { start: entryOffset + 8, byteLen };
     }
     const ptr = view.getUint32(entryOffset + 8, littleEndian);
-    if (ptr + byteLen > tiffBytes.length) return null;
+    check(ptr + byteLen <= tiffBytes.length, 'Invalid TIFF value offset');
     return { start: ptr, byteLen };
   }
 
-  function readAscii(entryOffset: number, type: number, count: number): { text: string; start: number; byteLen: number } | null {
+  function readAscii(
+    entryOffset: number,
+    type: number,
+    count: number,
+  ): { text: string; start: number; byteLen: number } | null {
     const range = getValueRange(entryOffset, type, count);
     if (!range) return null;
     const slice = tiffBytes.subarray(range.start, range.start + range.byteLen);
@@ -256,8 +249,12 @@ function parseAndScrubTiffExif(
   function readRational(entryOffset: number, type: number, count: number): number | null {
     const range = getValueRange(entryOffset, type, count);
     if (!range || range.byteLen < 8) return null;
-    const num = type === 10 ? view.getInt32(range.start, littleEndian) : view.getUint32(range.start, littleEndian);
-    const den = type === 10 ? view.getInt32(range.start + 4, littleEndian) : view.getUint32(range.start + 4, littleEndian);
+    const num =
+      type === 10 ? view.getInt32(range.start, littleEndian) : view.getUint32(range.start, littleEndian);
+    const den =
+      type === 10
+        ? view.getInt32(range.start + 4, littleEndian)
+        : view.getUint32(range.start + 4, littleEndian);
     if (den === 0) return null;
     return num / den;
   }
@@ -303,9 +300,12 @@ function parseAndScrubTiffExif(
   };
 
   function scanIfd(offset: number, isExifSub: boolean) {
-    if (offset < 8 || offset + 2 > tiffBytes.length) return;
+    check(offset >= 8 && offset + 2 <= tiffBytes.length, 'Invalid TIFF directory offset');
     const numEntries = view.getUint16(offset, littleEndian);
-    if (numEntries > 200) return;
+    check(
+      numEntries <= 4096 && offset + 2 + 12 * numEntries + 4 <= tiffBytes.length,
+      'Invalid or oversized TIFF directory',
+    );
 
     for (let i = 0; i < numEntries; i++) {
       const entryOffset = offset + 2 + i * 12;
@@ -341,7 +341,11 @@ function parseAndScrubTiffExif(
           const info = readAscii(entryOffset, type, count);
           if (info && info.text) {
             const tagName =
-              tag === 0x0131 ? 'EXIF:Software' : tag === 0x000b ? 'EXIF:ProcessingSoftware' : 'EXIF:ImageDescription';
+              tag === 0x0131
+                ? 'EXIF:Software'
+                : tag === 0x000b
+                  ? 'EXIF:ProcessingSoftware'
+                  : 'EXIF:ImageDescription';
             const hexTag = `0x${tag.toString(16).toUpperCase().padStart(4, '0')}`;
             if (matchesAiSignature(info.text)) {
               aiFindings.push({
@@ -415,18 +419,6 @@ function parseAndScrubTiffExif(
   scanIfd(ifd0Offset, false);
   if (camera.exifIfdOffset) {
     scanIfd(camera.exifIfdOffset, true);
-  }
-
-  // Optional GPS scrubbing: zero the GPS IFD pointer in IFD0 safely without breaking offsets
-  if (hasGps && applyScrub && options.stripGps && camera.gpsEntryOffset !== null) {
-    if (camera.gpsIfdOffset && camera.gpsIfdOffset + 2 < output.length) {
-      const gpsEntries = view.getUint16(camera.gpsIfdOffset, littleEndian);
-      const gpsEnd = Math.min(output.length, camera.gpsIfdOffset + 2 + gpsEntries * 12 + 4);
-      output.fill(0, camera.gpsIfdOffset, gpsEnd);
-    }
-    outView.setUint32(camera.gpsEntryOffset + 8, 0, littleEndian);
-    outView.setUint16(camera.gpsEntryOffset, 0x0000, littleEndian);
-    modified = true;
   }
 
   // Assemble clean preserved camera fields
@@ -520,7 +512,7 @@ function parseAndScrubTiffExif(
       segment: `${segmentLabel} · 0x0112`,
     });
   }
-  if (hasGps && !(applyScrub && options.stripGps)) {
+  if (hasGps) {
     preserved.push({
       id: 'pres-gps',
       group: 'Location',
@@ -543,264 +535,84 @@ interface XmpInspection {
   dropEntirePacket: boolean;
 }
 
-function inspectAndScrubXmp(
+export function inspectAndScrubXmp(
   xmlText: string,
   segmentLabel: string,
   options: ScrubOptions,
-  applyScrub: boolean
+  applyScrub: boolean,
 ): XmpInspection {
   const aiFindings: AiFinding[] = [];
   const preserved: PreservedField[] = [];
-  let cleaned = xmlText;
+  check(xmlText.length < 4000000 && !/<!DOCTYPE/i.test(xmlText), 'Unsafe or oversized XMP');
+  const doc = new DOMParser({
+    onError: (_level, msg) => {
+      throw Error('Invalid XMP: ' + msg);
+    },
+  }).parseFromString(xmlText, 'application/xml');
   let modified = false;
-
-  // 1. IPTC DigitalSourceType (Primary Meta/Instagram "AI Info" trigger!)
-  const dstAttrRegex = /\s+(?:iptcExt|Iptc4xmpExt|plus):DigitalSourceType\s*=\s*"([^"]*)"/gi;
-  let match: RegExpExecArray | null;
-  while ((match = dstAttrRegex.exec(xmlText)) !== null) {
-    const val = match[1];
-    if (
-      /trainedAlgorithmic|algorithmicMedia|compositeSynthetic|digitalArt|compositeWithTrainedAlgorithmic/i.test(val) ||
-      matchesAiSignature(val)
-    ) {
-      aiFindings.push({
-        id: `xmp-dst-attr-${match.index}`,
-        category: 'IPTC DigitalSourceType',
-        segment: segmentLabel,
-        tag: 'iptcExt:DigitalSourceType',
-        value: truncateValue(val),
-        reason: 'Directly triggers Instagram & Meta "AI Info" content disclosure badge.',
-        byteImpact: match[0].length,
-        risk: 'HIGH',
-        optionKey: 'stripIptcXmpAi',
-      });
-    }
-  }
-  if (applyScrub && options.stripIptcXmpAi) {
-    const next = cleaned.replace(dstAttrRegex, (full, val) => {
-      if (
-        /trainedAlgorithmic|algorithmicMedia|compositeSynthetic|digitalArt|compositeWithTrainedAlgorithmic/i.test(val) ||
-        matchesAiSignature(val)
-      ) {
-        modified = true;
-        return '';
+  const nodes = Array.from(doc.getElementsByTagName('*'));
+  check(nodes.length < 30000, 'Too many XML nodes');
+  for (const el of nodes.reverse()) {
+    for (const node of [...Array.from(el.attributes), el]) {
+      const name = node.localName || '',
+        value = node.nodeValue ?? node.textContent ?? '';
+      if (node.namespaceURI?.includes('xmlns')) continue;
+      if (name === 'HasExtendedXMP') continue;
+      const history =
+        name === 'li' &&
+        /ResourceEvent|stEvt:/.test(el.toString()) &&
+        /generative|firefly|inpaint|magic.editor|trainedAlgorithmic/i.test(el.toString());
+      const credential =
+        /^(Manifest|ManifestStore|Provenance)$/i.test(name) &&
+        /c2pa|contentauth|dcterms/i.test((node.namespaceURI || '') + value);
+      const source =
+        name === 'DigitalSourceType' &&
+        /trainedAlgorithmic|algorithmicMedia|compositeSynthetic|compositeWithTrainedAlgorithmic/i.test(
+          value,
+        );
+      const tool =
+        /^(CreatorTool|Credit|Source|description|SpecialTypeID|Software|Prompt|parameters)$/i.test(
+          name,
+        ) &&
+        (matchesAiSignature(value) || /generative.fill|magic.editor|reimagine|best.take/i.test(value));
+      if (!credential && !source && !tool && !history) {
+        if (/^(rights|Rating|creator|copyright)$/i.test(name) && value.trim())
+          preserved.push({
+            id: 'xml' + preserved.length,
+            group: 'Attribution & Date',
+            tag: name,
+            value: truncateValue(value),
+            segment: segmentLabel,
+          });
+        continue;
       }
-      return full;
-    });
-    cleaned = next;
-  }
-
-  const dstElemRegex = /<(?:iptcExt|Iptc4xmpExt):DigitalSourceType[^>]*>([\s\S]*?)<\/(?:iptcExt|Iptc4xmpExt):DigitalSourceType>/gi;
-  while ((match = dstElemRegex.exec(xmlText)) !== null) {
-    const val = match[1].trim();
-    if (
-      /trainedAlgorithmic|algorithmicMedia|compositeSynthetic|digitalArt|compositeWithTrainedAlgorithmic/i.test(val) ||
-      matchesAiSignature(val)
-    ) {
+      const optionKey = credential ? 'stripC2pa' : 'stripIptcXmpAi';
       aiFindings.push({
-        id: `xmp-dst-el-${match.index}`,
-        category: 'IPTC DigitalSourceType',
+        id: 'xml' + aiFindings.length,
+        category: credential
+          ? 'C2PA / Content Credentials'
+          : source
+            ? 'IPTC DigitalSourceType'
+            : 'XMP AI / Generative Tag',
         segment: segmentLabel,
-        tag: 'iptcExt:DigitalSourceType',
-        value: truncateValue(val),
-        reason: 'Directly triggers Instagram & Meta "AI Info" content disclosure badge.',
-        byteImpact: match[0].length,
-        risk: 'HIGH',
-        optionKey: 'stripIptcXmpAi',
-      });
-    }
-  }
-  if (applyScrub && options.stripIptcXmpAi) {
-    cleaned = cleaned.replace(dstElemRegex, (full, val) => {
-      if (
-        /trainedAlgorithmic|algorithmicMedia|compositeSynthetic|digitalArt|compositeWithTrainedAlgorithmic/i.test(val) ||
-        matchesAiSignature(val)
-      ) {
-        modified = true;
-        return '';
-      }
-      return full;
-    });
-  }
-
-  // 2. C2PA references embedded inside XMP
-  const c2paAttrRegex = /\s+(?:c2pa|dcterms|xmpMM):[A-Za-z0-9_]*c2pa[A-Za-z0-9_]*\s*=\s*"([^"]*)"/gi;
-  while ((match = c2paAttrRegex.exec(xmlText)) !== null) {
-    aiFindings.push({
-      id: `xmp-c2pa-attr-${match.index}`,
-      category: 'C2PA / Content Credentials',
-      segment: segmentLabel,
-      tag: match[0].trim().split('=')[0],
-      value: truncateValue(match[1]),
-      reason: 'Embedded C2PA credential reference in XMP header.',
-      byteImpact: match[0].length,
-      risk: 'HIGH',
-      optionKey: 'stripC2pa',
-    });
-  }
-  if (applyScrub && options.stripC2pa) {
-    cleaned = cleaned.replace(c2paAttrRegex, () => {
-      modified = true;
-      return '';
-    });
-  }
-
-  const c2paElemRegex = /<c2pa:[^>]+>[\s\S]*?<\/c2pa:[^>]+>|<c2pa:[^>]+\/>/gi;
-  while ((match = c2paElemRegex.exec(xmlText)) !== null) {
-    aiFindings.push({
-      id: `xmp-c2pa-el-${match.index}`,
-      category: 'C2PA / Content Credentials',
-      segment: segmentLabel,
-      tag: 'c2pa:* (XMP Node)',
-      value: truncateValue(match[0]),
-      reason: 'C2PA manifest assertion stored inside XMP XML.',
-      byteImpact: match[0].length,
-      risk: 'HIGH',
-      optionKey: 'stripC2pa',
-    });
-  }
-  if (applyScrub && options.stripC2pa) {
-    cleaned = cleaned.replace(c2paElemRegex, () => {
-      modified = true;
-      return '';
-    });
-  }
-
-  // 3. AI CreatorTool, photoshop:Credit, photoshop:Source, GCamera AI attributes
-  const aiAttrsRegex =
-    /\s+(xmp:CreatorTool|photoshop:Credit|photoshop:Source|tiff:Software|GCamera:SpecialTypeID|GCreations:CameraBurstID)\s*=\s*"([^"]*)"/gi;
-  while ((match = aiAttrsRegex.exec(xmlText)) !== null) {
-    const tag = match[1];
-    const val = match[2];
-    if (matchesAiSignature(val) || (tag.toLowerCase() === 'gcamera:specialtypeid' && /magic|ai|reimagine|best/i.test(val))) {
-      aiFindings.push({
-        id: `xmp-attr-${tag}-${match.index}`,
-        category: 'XMP AI / Generative Tag',
-        segment: segmentLabel,
-        tag,
-        value: truncateValue(val),
-        reason: 'Declares AI editing tool or AI credit (e.g., Google AI, Firefly, Generative Fill).',
-        byteImpact: match[0].length,
-        risk: 'HIGH',
-        optionKey: 'stripIptcXmpAi',
-      });
-    }
-  }
-  if (applyScrub && options.stripIptcXmpAi) {
-    cleaned = cleaned.replace(aiAttrsRegex, (full, tag, val) => {
-      if (matchesAiSignature(val) || (tag.toLowerCase() === 'gcamera:specialtypeid' && /magic|ai|reimagine|best/i.test(val))) {
-        modified = true;
-        return '';
-      }
-      return full;
-    });
-  }
-
-  // Element versions of photoshop:Credit / xmp:CreatorTool / dc:description (when AI-tainted)
-  const aiElemsRegex = /<(xmp:CreatorTool|photoshop:Credit|photoshop:Source|dc:description)[^>]*>([\s\S]*?)<\/\1>/gi;
-  while ((match = aiElemsRegex.exec(xmlText)) !== null) {
-    const tag = match[1];
-    const inner = match[2].replace(/<[^>]+>/g, ' ').trim();
-    if (matchesAiSignature(inner)) {
-      aiFindings.push({
-        id: `xmp-el-${tag}-${match.index}`,
-        category: 'XMP AI / Generative Tag',
-        segment: segmentLabel,
-        tag,
-        value: truncateValue(inner),
-        reason: 'XMP text field contains AI attribution or generation prompt.',
-        byteImpact: match[0].length,
-        risk: 'HIGH',
-        optionKey: 'stripIptcXmpAi',
-      });
-    }
-  }
-  if (applyScrub && options.stripIptcXmpAi) {
-    cleaned = cleaned.replace(aiElemsRegex, (full, _tag, inner) => {
-      const plain = inner.replace(/<[^>]+>/g, ' ').trim();
-      if (matchesAiSignature(plain)) {
-        modified = true;
-        return '';
-      }
-      return full;
-    });
-  }
-
-  // 4. Photoshop / Lightroom xmpMM:History entries referencing Generative Fill / Firefly / AI
-  const historyLiRegex = /<rdf:li\b[^>]*>[\s\S]*?<\/rdf:li>|<rdf:li\b[^>]*\/>/gi;
-  while ((match = historyLiRegex.exec(xmlText)) !== null) {
-    const block = match[0];
-    if (
-      /stEvt:/i.test(block) &&
-      (matchesAiSignature(block) || /generative|firefly|inpaint|ai\s*mask|magic\s*editor|trainedAlgorithmic/i.test(block))
-    ) {
-      const paramMatch = /stEvt:parameters="([^"]*)"|stEvt:softwareAgent="([^"]*)"|stEvt:action="([^"]*)"/i.exec(block);
-      const summary = paramMatch ? (paramMatch[1] || paramMatch[2] || paramMatch[3]) : block;
-      aiFindings.push({
-        id: `xmp-hist-${match.index}`,
-        category: 'XMP AI / Generative Tag',
-        segment: segmentLabel,
-        tag: 'xmpMM:History (AI Edit Step)',
-        value: truncateValue(summary),
-        reason: 'Edit history logs a Generative Fill / AI enhancement step.',
-        byteImpact: block.length,
+        tag: node.nodeName,
+        value: truncateValue(value || el.toString()),
+        reason: credential
+          ? 'Possible provenance reference, signature unverified'
+          : 'Recognized declaration or tool reference',
+        byteImpact: 0,
         risk: 'MEDIUM',
-        optionKey: 'stripIptcXmpAi',
+        optionKey,
       });
+      if (applyScrub && options[optionKey]) {
+        if (node === el) el.parentNode?.removeChild(el);
+        else el.removeAttribute(node.nodeName);
+        modified = true;
+      }
     }
   }
-  if (applyScrub && options.stripIptcXmpAi) {
-    cleaned = cleaned.replace(historyLiRegex, (block) => {
-      if (
-        /stEvt:/i.test(block) &&
-        (matchesAiSignature(block) || /generative|firefly|inpaint|ai\s*mask|magic\s*editor|trainedAlgorithmic/i.test(block))
-      ) {
-        modified = true;
-        return '';
-      }
-      return block;
-    });
-  }
-
-  // Detect preserved non-AI XMP data (Lightroom edits, Copyright, Rating, Keywords)
-  if (/crs:Version|crs:Exposure2012|crs:Temperature/i.test(cleaned)) {
-    preserved.push({
-      id: `pres-xmp-lr-${segmentLabel}`,
-      group: 'Color & Pixels',
-      tag: 'Lightroom / ACR Color Grade',
-      value: 'Non-AI Camera Raw develop settings preserved',
-      segment: segmentLabel,
-    });
-  }
-  const rightsMatch = /<dc:rights[^>]*>[\s\S]*?<rdf:li[^>]*>([^<]+)<\/rdf:li>/i.exec(cleaned);
-  if (rightsMatch && rightsMatch[1].trim() && !matchesAiSignature(rightsMatch[1])) {
-    preserved.push({
-      id: `pres-xmp-rights-${segmentLabel}`,
-      group: 'Attribution & Date',
-      tag: 'XMP Copyright Rights',
-      value: truncateValue(rightsMatch[1].trim(), 80),
-      segment: segmentLabel,
-    });
-  }
-  const ratingMatch = /xmp:Rating="(\d)"/i.exec(cleaned);
-  if (ratingMatch) {
-    preserved.push({
-      id: `pres-xmp-rating-${segmentLabel}`,
-      group: 'Attribution & Date',
-      tag: 'XMP Rating',
-      value: `${ratingMatch[1]} / 5 Stars`,
-      segment: segmentLabel,
-    });
-  }
-
-  // Check if after removing AI tags the XMP packet has almost nothing meaningful left inside rdf:Description
-  const strippedCheck = cleaned
-    .replace(/<\?xpacket[\s\S]*?\?>/g, '')
-    .replace(/xmlns:[a-z0-9_-]+="[^"]*"/gi, '')
-    .replace(/<\/?(?:x:xmpmeta|rdf:RDF|rdf:Description|rdf:Seq|rdf:Bag|rdf:Alt|xmpMM:History)[^>]*>/gi, '')
-    .replace(/\s+/g, '');
-  const dropEntirePacket = modified && strippedCheck.length < 15;
-
+  const cleaned = modified ? new XMLSerializer().serializeToString(doc) : xmlText;
+  const dropEntirePacket = false;
   return {
     aiFindings,
     preserved,
@@ -811,10 +623,51 @@ function inspectAndScrubXmp(
 }
 
 // --- JPEG Engine ---
+export function editIptc(p: Uint8Array) {
+  const v = new DataView(p.buffer, p.byteOffset, p.length),
+    parts = [p.subarray(0, 14)];
+  let changed = false;
+  for (let i = 14; i < p.length;) {
+    check(bytesToAscii(p, i, i + 4) === '8BIM', 'Unsupported Photoshop resource');
+    const n = p[i + 6] + 1,
+      k = i + 6 + n + (n % 2),
+      len = v.getUint32(k),
+      start = k + 4,
+      end = start + len,
+      next = end + (len % 2);
+    check(next <= p.length);
+    if (v.getUint16(i + 4) !== 0x404) parts.push(p.subarray(i, next));
+    else {
+      const records: Uint8Array[] = [];
+      for (let j = start; j < end;) {
+        check(p[j] === 28 && j + 5 <= end, 'Unsupported IPTC record');
+        const size = v.getUint16(j + 3),
+          last = j + 5 + size;
+        check(size < 32768 && last <= end);
+        const value = textDecoder.decode(p.subarray(j + 5, last));
+        if (
+          p[j + 1] === 2 &&
+          [110, 115, 120].includes(p[j + 2]) &&
+          (matchesAiSignature(value) || /generative.fill|magic.editor|google.ai/i.test(value))
+        )
+          changed = true;
+        else records.push(p.subarray(j, last));
+        j = last;
+      }
+      const data = join(records),
+        size = new Uint8Array(4);
+      new DataView(size.buffer).setUint32(0, data.length);
+      parts.push(p.subarray(i, k), size, data, new Uint8Array(data.length % 2));
+    }
+    i = next;
+  }
+  return changed ? join(parts) : p;
+}
+
 function processJpeg(
   bytes: Uint8Array,
   options: ScrubOptions,
-  applyScrub: boolean
+  applyScrub: boolean,
 ): {
   aiFindings: AiFinding[];
   preservedFields: PreservedField[];
@@ -918,23 +771,22 @@ function processJpeg(
     // 1. APP11 (FF EB) — JUMBF / C2PA Content Credentials
     if (marker === 0xeb) {
       const asciiPeek = textDecoder.decode(payload.subarray(0, Math.min(payload.length, 512)));
-      const isC2pa =
-        /jumb|c2pa|c2ma|c2cl|c2as|content\s*credentials|jumd/i.test(asciiPeek) ||
-        (payload.length >= 16 && bytesToAscii(payload, 4, 8) === 'jumb');
-
+      const isC2pa = /c2pa|c2ma|content\s*credentials/i.test(asciiPeek);
       if (isC2pa) {
-        const labelMatch = /(c2pa\.[a-z0-9._-]+|Adobe\s*Firefly|Photoshop|OpenAI|Google\s*LLC|DALL-E|Midjourney)/i.exec(
-          asciiPeek
-        );
+        const labelMatch =
+          /(c2pa\.[a-z0-9._-]+|Adobe\s*Firefly|Photoshop|OpenAI|Google\s*LLC|DALL-E|Midjourney)/i.exec(
+            asciiPeek,
+          );
         aiFindings.push({
           id: `jpeg-app11-${pos}`,
           category: 'C2PA / Content Credentials',
           segment: 'APP11 · JUMBF',
           tag: 'c2pa.manifest (JUMBF Box)',
           value: labelMatch
-            ? `C2PA cryptographic manifest detected (${labelMatch[1]}, ${(payload.length / 1024).toFixed(1)} KB)`
+            ? `Possible credential reference (${labelMatch[1]}, ${(payload.length / 1024).toFixed(1)} KB)`
             : `JUMBF Content Credentials box (${(payload.length / 1024).toFixed(1)} KB)`,
-          reason: 'Primary cryptographic AI provenance container read by Instagram, Threads, and TikTok.',
+          reason:
+            'Primary cryptographic AI provenance container read by Instagram, Threads, and TikTok.',
           byteImpact: totalLen,
           risk: 'HIGH',
           optionKey: 'stripC2pa',
@@ -972,9 +824,7 @@ function processJpeg(
         preservedFields.push(...exifResult.preserved);
         if (exifResult.hasGps) hasGps = true;
 
-        const willEdit =
-          (exifResult.aiFindings.length > 0 && options.stripAiSoftwareAndPrompts) ||
-          (exifResult.hasGps && options.stripGps);
+        const willEdit = exifResult.aiFindings.length > 0 && options.stripAiSoftwareAndPrompts;
 
         segments.push({
           id: `seg-${segIndex++}`,
@@ -1033,7 +883,12 @@ function processJpeg(
             const prefixBytes = payload.subarray(0, xmlStart);
             const newPayloadLen = prefixBytes.length + newXmlBytes.length + 2;
             if (newPayloadLen <= 65535) {
-              const segHeader = new Uint8Array([0xff, 0xe1, (newPayloadLen >> 8) & 0xff, newPayloadLen & 0xff]);
+              const segHeader = new Uint8Array([
+                0xff,
+                0xe1,
+                (newPayloadLen >> 8) & 0xff,
+                newPayloadLen & 0xff,
+              ]);
               outParts.push(concatUint8Arrays([segHeader, prefixBytes, newXmlBytes]));
             } else {
               outParts.push(fullSeg);
@@ -1047,34 +902,17 @@ function processJpeg(
       }
 
       if (bytesToAscii(payload, 0, extXmpPrefix.length) === extXmpPrefix) {
-        const textPeek = textDecoder.decode(payload.subarray(extXmpPrefix.length + 1));
-        const isAiExt = /c2pa|trainedAlgorithmic|DigitalSourceType|Firefly|Generative/i.test(textPeek);
-        if (isAiExt) {
-          aiFindings.push({
-            id: `jpeg-extxmp-${pos}`,
-            category: 'XMP AI / Generative Tag',
-            segment: 'APP1 · ExtXMP',
-            tag: 'Extended XMP AI Payload',
-            value: truncateValue(textPeek, 120),
-            reason: 'Extended XMP chunk carries overflow C2PA or generative history metadata.',
-            byteImpact: totalLen,
-            risk: 'HIGH',
-            optionKey: 'stripIptcXmpAi',
-          });
-        }
-        const willStrip = isAiExt && options.stripIptcXmpAi;
+        check(!applyScrub, 'Extended XMP is read only');
         segments.push({
-          id: `seg-${segIndex++}`,
-          name: 'APP1 (Extended XMP)',
+          id: 'ext' + pos,
+          name: 'Extended XMP',
           marker: markerHex,
           offset: pos,
           length: totalLen,
-          action: willStrip ? 'STRIP' : 'KEEP',
-          note: willStrip ? 'Stripping AI Extended XMP overflow segment' : 'Preserved untouched',
+          action: 'KEEP',
+          note: 'Assembled separately for inspection',
         });
-        if (!(applyScrub && willStrip)) {
-          outParts.push(fullSeg);
-        }
+        outParts.push(fullSeg);
         pos = segEnd;
         continue;
       }
@@ -1105,36 +943,33 @@ function processJpeg(
 
     // 4. APP13 (FF ED) — Photoshop IRB / IPTC-IIM
     if (marker === 0xed && bytesToAscii(payload, 0, 13) === 'Photoshop 3.0') {
-      const decoded = textDecoder.decode(payload);
-      const aiMatch = /(Made\s*with\s*Google\s*AI|Adobe\s*Firefly|Generative\s*Fill|trainedAlgorithmicMedia|Midjourney|DALL-?E|Galaxy\s*AI|Magic\s*Editor)/i.exec(
-        decoded
-      );
-      if (aiMatch) {
+      const edited = editIptc(payload);
+      const willStrip = edited !== payload && options.stripIptcXmpAi;
+      if (edited !== payload)
         aiFindings.push({
-          id: `jpeg-app13-${pos}`,
+          id: 'iptc' + pos,
           category: 'IPTC AI Credit / Caption',
-          segment: 'APP13 · IPTC',
-          tag: 'IPTC:Credit / Source',
-          value: aiMatch[1],
-          reason: 'Legacy IPTC-IIM record flags image as AI-edited or AI-generated.',
-          byteImpact: totalLen,
-          risk: 'HIGH',
+          segment: 'APP13',
+          tag: 'IPTC credit or source',
+          value: 'Recognized tool reference',
+          reason: 'Matched IPTC text',
+          byteImpact: payload.length - edited.length,
+          risk: 'MEDIUM',
           optionKey: 'stripIptcXmpAi',
         });
-      }
-      const willStrip = Boolean(aiMatch) && options.stripIptcXmpAi;
       segments.push({
-        id: `seg-${segIndex++}`,
-        name: 'APP13 (IPTC / Photoshop IRB)',
+        id: 'iptc' + pos,
+        name: 'APP13',
         marker: markerHex,
         offset: pos,
         length: totalLen,
-        action: willStrip ? 'STRIP' : 'KEEP',
-        note: willStrip ? 'Removing AI-tainted IPTC credit record' : 'Preserved untouched',
+        action: willStrip ? 'SURGICAL_EDIT' : 'KEEP',
+        note: 'Preserve unrelated Photoshop resources',
       });
-      if (!(applyScrub && willStrip)) {
-        outParts.push(fullSeg);
-      }
+      const len = edited.length + 2;
+      outParts.push(
+        applyScrub && willStrip ? join([Uint8Array.of(255, 237, len >> 8, len & 255), edited]) : fullSeg,
+      );
       pos = segEnd;
       continue;
     }
@@ -1218,10 +1053,23 @@ function buildPngChunk(type: string, data: Uint8Array): Uint8Array {
   return chunk;
 }
 
+export function expandText(data: Uint8Array) {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const stream = new Inflate();
+  stream.onData = (chunk: Uint8Array) => {
+    total += chunk.length;
+    check(total <= 4 * 1024 * 1024, 'Compressed text exceeds 4 MiB');
+    chunks.push(chunk);
+  };
+  stream.push(data, true);
+  check(!stream.err && stream.ended, 'Invalid compressed PNG text');
+  return join(chunks);
+}
 function processPng(
   bytes: Uint8Array,
   options: ScrubOptions,
-  applyScrub: boolean
+  applyScrub: boolean,
 ): {
   aiFindings: AiFinding[];
   preservedFields: PreservedField[];
@@ -1238,6 +1086,7 @@ function processPng(
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let pos = 8;
   let chunkIdx = 0;
+  let expandedText = 0;
   let idatBytes = 0;
   let idatCount = 0;
 
@@ -1254,14 +1103,18 @@ function processPng(
     const data = bytes.subarray(pos + 8, pos + 8 + dataLen);
 
     // 1. caBX — C2PA Content Credentials chunk in PNG!
-    if (type === 'caBX' || type === 'c2pa' || type === 'jumb') {
+    if (
+      type === 'caBX' ||
+      type === 'c2pa' ||
+      (type === 'jumb' && /c2pa/i.test(textDecoder.decode(data.subarray(0, 512))))
+    ) {
       aiFindings.push({
         id: `png-cabx-${pos}`,
         category: 'C2PA / Content Credentials',
         segment: `PNG · ${type}`,
         tag: `${type} (C2PA Chunk)`,
         value: `Embedded PNG Content Credentials (${(dataLen / 1024).toFixed(1)} KB)`,
-        reason: 'Cryptographic C2PA manifest stored inside PNG chunk.',
+        reason: 'Possible PNG provenance. Signature unverified.',
         byteImpact: totalLen,
         risk: 'HIGH',
         optionKey: 'stripC2pa',
@@ -1290,9 +1143,7 @@ function processPng(
       preservedFields.push(...exifRes.preserved);
       if (exifRes.hasGps) hasGps = true;
 
-      const willEdit =
-        (exifRes.aiFindings.length > 0 && options.stripAiSoftwareAndPrompts) ||
-        (exifRes.hasGps && options.stripGps);
+      const willEdit = exifRes.aiFindings.length > 0 && options.stripAiSoftwareAndPrompts;
 
       segments.push({
         id: `png-${chunkIdx++}`,
@@ -1301,7 +1152,9 @@ function processPng(
         offset: pos,
         length: totalLen,
         action: willEdit ? 'SURGICAL_EDIT' : 'KEEP',
-        note: willEdit ? 'Preserves Camera EXIF; cleans AI tags & recalculates CRC32' : 'Camera EXIF preserved',
+        note: willEdit
+          ? 'Preserves Camera EXIF; cleans AI tags & recalculates CRC32'
+          : 'Camera EXIF preserved',
       });
 
       if (applyScrub && exifRes.modified) {
@@ -1320,20 +1173,27 @@ function processPng(
       const keyword = bytesToAscii(data, 0, nullPos);
       const lowerKey = keyword.toLowerCase();
 
-      // XMP inside iTXt ("XML:com.adobe.xmp")
-      if (type === 'iTXt' && lowerKey === 'xml:com.adobe.xmp') {
-        // iTXt layout: keyword\0 + compFlag(1) + compMethod(1) + langTag\0 + transKey\0 + text
-        let cursor = nullPos + 1;
-        const compFlag = data[cursor] ?? 0;
-        cursor += 2; // skip compFlag + compMethod
-        while (cursor < data.length && data[cursor] !== 0) cursor++;
-        cursor++; // past langTag null
-        while (cursor < data.length && data[cursor] !== 0) cursor++;
-        cursor++; // past translated keyword null
-
-        if (compFlag === 0 && cursor <= data.length) {
-          const headerBytes = data.subarray(0, cursor);
-          const xmlText = textDecoder.decode(data.subarray(cursor));
+      check(nullPos > 0 && nullPos <= 79 && data[nullPos] === 0, 'Invalid PNG keyword');
+      let cursor = nullPos + 1;
+      const compressed = type === 'zTXt' || (type === 'iTXt' && data[cursor] === 1);
+      if (type === 'zTXt') check(data[cursor++] === 0);
+      if (type === 'iTXt') {
+        check(data[cursor] <= 1 && data[cursor + 1] === 0);
+        cursor += 2;
+        for (let n = 0; n < 2; n++) {
+          const end = data.indexOf(0, cursor);
+          check(end >= 0);
+          cursor = end + 1;
+        }
+      }
+      const body = compressed ? expandText(data.subarray(cursor)) : data.subarray(cursor);
+      expandedText += body.length;
+      check(expandedText <= 8 * 1024 * 1024, 'Combined PNG text exceeds 8 MiB');
+      const rawValue = textDecoder.decode(body);
+      if (lowerKey === 'xml:com.adobe.xmp') {
+        {
+          const headerBytes = data.subarray(0, cursor),
+            xmlText = rawValue;
           const xmpRes = inspectAndScrubXmp(xmlText, 'PNG · iTXt XMP', options, applyScrub);
           aiFindings.push(...xmpRes.aiFindings);
           preservedFields.push(...xmpRes.preserved);
@@ -1361,8 +1221,13 @@ function processPng(
 
           if (applyScrub && xmpRes.modified) {
             if (!xmpRes.dropEntirePacket) {
-              const rebuiltData = concatUint8Arrays([headerBytes, textEncoder.encode(xmpRes.cleanedXml)]);
-              outParts.push(buildPngChunk('iTXt', rebuiltData));
+              const rebuiltData = concatUint8Arrays([
+                headerBytes,
+                compressed
+                  ? deflate(textEncoder.encode(xmpRes.cleanedXml))
+                  : textEncoder.encode(xmpRes.cleanedXml),
+              ]);
+              outParts.push(buildPngChunk(type, rebuiltData));
             }
           } else {
             outParts.push(fullChunk);
@@ -1373,11 +1238,6 @@ function processPng(
       }
 
       // Standard tEXt / iTXt / zTXt AI prompt / software chunks
-      const rawValue =
-        type === 'zTXt'
-          ? `[Compressed zTXt chunk: "${keyword}", ${dataLen} bytes]`
-          : textDecoder.decode(data.subarray(nullPos + 1)).replace(/\0+/g, ' ').trim();
-
       const isAiKey = AI_PNG_KEYS.has(lowerKey);
       const isAiContent = matchesAiSignature(rawValue) || matchesAiSignature(keyword);
       const isAiChunk = isAiKey || isAiContent;
@@ -1430,7 +1290,10 @@ function processPng(
         id: `pres-png-color-${pos}`,
         group: 'Color & Pixels',
         tag: type === 'iCCP' ? 'Embedded ICC Color Profile' : 'sRGB Color Intent',
-        value: type === 'iCCP' ? `${(dataLen / 1024).toFixed(1)} KB ICC profile untouched` : 'Standard sRGB chunk untouched',
+        value:
+          type === 'iCCP'
+            ? `${(dataLen / 1024).toFixed(1)} KB ICC profile untouched`
+            : 'Standard sRGB chunk untouched',
         segment: `PNG · ${type}`,
       });
     }
@@ -1465,7 +1328,8 @@ function processPng(
 
     segments.push({
       id: `png-${chunkIdx++}`,
-      name: type === 'IHDR' ? 'IHDR (Image Header)' : type === 'IEND' ? 'IEND (Image End)' : `${type} Chunk`,
+      name:
+        type === 'IHDR' ? 'IHDR (Image Header)' : type === 'IEND' ? 'IEND (Image End)' : `${type} Chunk`,
       marker: type,
       offset: pos,
       length: totalLen,
@@ -1499,7 +1363,7 @@ function buildRiffChunk(fourCC: string, payload: Uint8Array): Uint8Array {
 function processWebp(
   bytes: Uint8Array,
   options: ScrubOptions,
-  applyScrub: boolean
+  applyScrub: boolean,
 ): {
   aiFindings: AiFinding[];
   preservedFields: PreservedField[];
@@ -1529,14 +1393,17 @@ function processWebp(
     const fullChunk = bytes.subarray(pos, Math.min(bytes.length, pos + totalLen));
     const payload = bytes.subarray(pos + 8, pos + 8 + chunkSize);
 
-    if (fourCC === 'C2PA' || fourCC === 'JUMB') {
+    if (
+      fourCC === 'C2PA' ||
+      (fourCC === 'JUMB' && /c2pa/i.test(textDecoder.decode(payload.subarray(0, 512))))
+    ) {
       aiFindings.push({
         id: `webp-c2pa-${pos}`,
         category: 'C2PA / Content Credentials',
         segment: `WEBP · ${fourCC}`,
         tag: `${fourCC} RIFF Chunk`,
         value: `WebP Content Credentials (${(chunkSize / 1024).toFixed(1)} KB)`,
-        reason: 'Cryptographic C2PA provenance chunk inside WebP container.',
+        reason: 'Possible WebP provenance. Signature unverified.',
         byteImpact: totalLen,
         risk: 'HIGH',
         optionKey: 'stripC2pa',
@@ -1587,7 +1454,10 @@ function processWebp(
 
       if (applyScrub && xmpRes.modified) {
         if (!xmpRes.dropEntirePacket) {
-          chunksOut.push({ fourCC, bytes: buildRiffChunk('XMP ', textEncoder.encode(xmpRes.cleanedXml)) });
+          chunksOut.push({
+            fourCC,
+            bytes: buildRiffChunk('XMP ', textEncoder.encode(xmpRes.cleanedXml)),
+          });
           xmpKept = true;
         }
       } else {
@@ -1600,16 +1470,15 @@ function processWebp(
 
     if (fourCC === 'EXIF') {
       // Some WebP EXIF chunks start with "Exif\0\0", others start directly with TIFF "II"/"MM"
-      const hasExifPrefix = bytesToAscii(payload, 0, 4) === 'Exif' && payload[4] === 0 && payload[5] === 0;
+      const hasExifPrefix =
+        bytesToAscii(payload, 0, 4) === 'Exif' && payload[4] === 0 && payload[5] === 0;
       const tiffSlice = hasExifPrefix ? payload.subarray(6) : payload;
       const exifRes = parseAndScrubTiffExif(tiffSlice, 'WEBP · EXIF', options, applyScrub);
       aiFindings.push(...exifRes.aiFindings);
       preservedFields.push(...exifRes.preserved);
       if (exifRes.hasGps) hasGps = true;
 
-      const willEdit =
-        (exifRes.aiFindings.length > 0 && options.stripAiSoftwareAndPrompts) ||
-        (exifRes.hasGps && options.stripGps);
+      const willEdit = exifRes.aiFindings.length > 0 && options.stripAiSoftwareAndPrompts;
 
       segments.push({
         id: `webp-${idx++}`,
@@ -1699,41 +1568,13 @@ function processWebp(
 }
 
 // --- Risk Calculation ---
-function computeRisk(
-  aiFindings: AiFinding[],
-  hasMetadata: boolean
-): { riskLevel: RiskLevel; riskSummary: string } {
-  if (aiFindings.length === 0) {
-    if (!hasMetadata) {
-      return {
-        riskLevel: 'LOW',
-        riskSummary:
-          'No metadata segments found in this file — it may have been stripped by a mobile photo picker or messaging app.',
-      };
-    }
-    return {
-      riskLevel: 'CLEAN',
-      riskSummary: 'No AI metadata triggers found — ready for Instagram & social uploads.',
-    };
-  }
-  const hasHigh = aiFindings.some((f) => f.risk === 'HIGH');
-  if (hasHigh) {
-    return {
-      riskLevel: 'HIGH',
-      riskSummary: `${aiFindings.length} AI trigger${aiFindings.length > 1 ? 's' : ''} detected — high likelihood of receiving an "AI Info" warning label on Instagram.`,
-    };
-  }
-  return {
-    riskLevel: 'MEDIUM',
-    riskSummary: `${aiFindings.length} AI software signature${aiFindings.length > 1 ? 's' : ''} detected — recommended to scrub before posting.`,
-  };
-}
-
 function getMimeType(format: ImageFormat): string {
   if (format === 'JPEG') return 'image/jpeg';
   if (format === 'PNG') return 'image/png';
   if (format === 'WEBP') return 'image/webp';
   if (format === 'HEIC') return 'image/heic';
+  if (format === 'AVIF') return 'image/avif';
+  if (format === 'TIFF') return 'image/tiff';
   return 'application/octet-stream';
 }
 
@@ -1742,7 +1583,7 @@ export function analyzeImageBytes(
   bytes: Uint8Array,
   width: number,
   height: number,
-  options: ScrubOptions = DEFAULT_SCRUB_OPTIONS
+  options: ScrubOptions = DEFAULT_SCRUB_OPTIONS,
 ): ImageAnalysisResult {
   const format = detectImageFormat(bytes);
   const mimeType = getMimeType(format);
@@ -1774,11 +1615,11 @@ export function analyzeImageBytes(
 
   // Deduplicate preserved fields by id
   const uniquePreserved = Array.from(new Map(preservedFields.map((p) => [p.id, p])).values());
-  if (format === 'HEIC') {
+  if (!['JPEG', 'PNG', 'WEBP'].includes(format)) {
     segments.push({
       id: 'heic-ftyp',
-      name: 'HEIC / ISOBMFF Container',
-      marker: 'ftyp',
+      name: format + ' container',
+      marker: format,
       offset: 0,
       length: bytes.length,
       action: 'KEEP',
@@ -1793,16 +1634,9 @@ export function analyzeImageBytes(
       aiFindings: [],
       preservedFields: [],
       segments,
-      riskLevel: 'LOW',
-      riskSummary: 'HEIC recognised — metadata analysis unsupported in this version.',
       hasGps: false,
     };
   }
-
-  const hasMetadata =
-    preservedFields.length > 0 ||
-    segments.some((s) => !['IHDR', 'IDAT', 'IEND', 'VP8 ', 'VP8L', 'VP8X', 'SOI', 'EOI', 'SOS'].includes(s.name));
-  const { riskLevel, riskSummary } = computeRisk(aiFindings, hasMetadata);
 
   return {
     format,
@@ -1813,54 +1647,29 @@ export function analyzeImageBytes(
     aiFindings,
     preservedFields: uniquePreserved,
     segments,
-    riskLevel,
-    riskSummary,
     hasGps,
   };
 }
 
 // --- Public API: Surgically Scrub AI Metadata Only ---
-export function scrubAiMetadata(
-  bytes: Uint8Array,
-  width: number,
-  height: number,
-  options: ScrubOptions
-): ScrubbedResult {
+export function scrubAiMetadata(bytes: Uint8Array, options: ScrubOptions): Uint8Array {
   const format = detectImageFormat(bytes);
-  const mimeType = getMimeType(format);
+  frames(bytes, format);
   let cleanedBytes = bytes;
-  let beforeCount = 0;
 
   if (format === 'JPEG') {
     const res = processJpeg(bytes, options, true);
     cleanedBytes = res.outputBytes;
-    beforeCount = res.aiFindings.length;
   } else if (format === 'PNG') {
     const res = processPng(bytes, options, true);
     cleanedBytes = res.outputBytes;
-    beforeCount = res.aiFindings.length;
   } else if (format === 'WEBP') {
     const res = processWebp(bytes, options, true);
     cleanedBytes = res.outputBytes;
-    beforeCount = res.aiFindings.length;
   }
 
-  // Independently re-parse the cleaned bytes to verify 100% genuine removal & intact EXIF!
-  const verification = analyzeImageBytes(cleanedBytes, width, height, options);
-  const blobPart = new Uint8Array(cleanedBytes.byteLength);
-  blobPart.set(cleanedBytes);
-  const cleanedBlob = new Blob([blobPart], { type: mimeType });
-  const cleanedUrl = URL.createObjectURL(cleanedBlob);
-
-  return {
-    cleanedBytes,
-    cleanedBlob,
-    cleanedUrl,
-    cleanedSize: cleanedBytes.length,
-    bytesRemoved: Math.max(0, bytes.length - cleanedBytes.length),
-    removedCount: Math.max(0, beforeCount - verification.aiFindings.length),
-    verification,
-  };
+  frames(cleanedBytes, format);
+  return cleanedBytes;
 }
 
 export function formatBytes(bytes: number): string {
@@ -1877,15 +1686,20 @@ export function getCleanFileName(originalName: string): string {
 
 export async function computeSha256(bytes: Uint8Array): Promise<string> {
   if (typeof crypto === 'undefined' || !crypto.subtle) return '';
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
+  const copy =
+    bytes.buffer instanceof ArrayBuffer
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length)
+      : new Uint8Array(bytes);
   const hashBuffer = await crypto.subtle.digest('SHA-256', copy.buffer);
   return Array.from(new Uint8Array(hashBuffer))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
 
-function decodeRawPayload(payload: Uint8Array, maxChars = 12000): { rawText: string; isBinary: boolean } {
+function decodeRawPayload(
+  payload: Uint8Array,
+  maxChars = 12000,
+): { rawText: string; isBinary: boolean } {
   const slice = payload.subarray(0, maxChars);
   let printable = 0;
   for (let i = 0; i < slice.length; i++) {

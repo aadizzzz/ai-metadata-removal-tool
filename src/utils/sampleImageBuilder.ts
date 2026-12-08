@@ -85,10 +85,20 @@ function buildTiffExif(spec: SampleExifSpec): Uint8Array {
     { tag: 0x010f, type: 2, count: spec.make.length + 1, raw: textEncoder.encode(spec.make + '\0') },
     { tag: 0x0110, type: 2, count: spec.model.length + 1, raw: textEncoder.encode(spec.model + '\0') },
     { tag: 0x0112, type: 3, count: 1, inlineVal: 1 }, // Orientation Normal
-    { tag: 0x0131, type: 2, count: spec.software.length + 1, raw: textEncoder.encode(spec.software + '\0') },
+    {
+      tag: 0x0131,
+      type: 2,
+      count: spec.software.length + 1,
+      raw: textEncoder.encode(spec.software + '\0'),
+    },
   ];
   if (spec.artist) {
-    ifd0Entries.push({ tag: 0x013b, type: 2, count: spec.artist.length + 1, raw: textEncoder.encode(spec.artist + '\0') });
+    ifd0Entries.push({
+      tag: 0x013b,
+      type: 2,
+      count: spec.artist.length + 1,
+      raw: textEncoder.encode(spec.artist + '\0'),
+    });
   }
   if (spec.copyright) {
     ifd0Entries.push({
@@ -120,10 +130,20 @@ function buildTiffExif(spec: SampleExifSpec): Uint8Array {
     { tag: 0x829a, type: 5, count: 1, raw: ratBytes(spec.exposureNum, spec.exposureDen) },
     { tag: 0x829d, type: 5, count: 1, raw: ratBytes(spec.fNumberNum, spec.fNumberDen) },
     { tag: 0x8827, type: 3, count: 1, inlineVal: spec.iso },
-    { tag: 0x9003, type: 2, count: spec.dateTaken.length + 1, raw: textEncoder.encode(spec.dateTaken + '\0') },
+    {
+      tag: 0x9003,
+      type: 2,
+      count: spec.dateTaken.length + 1,
+      raw: textEncoder.encode(spec.dateTaken + '\0'),
+    },
     { tag: 0x920a, type: 5, count: 1, raw: ratBytes(spec.focalNum, spec.focalDen) },
     { tag: 0xa001, type: 3, count: 1, inlineVal: 1 }, // sRGB
-    { tag: 0xa434, type: 2, count: spec.lensModel.length + 1, raw: textEncoder.encode(spec.lensModel + '\0') },
+    {
+      tag: 0xa434,
+      type: 2,
+      count: spec.lensModel.length + 1,
+      raw: textEncoder.encode(spec.lensModel + '\0'),
+    },
   ];
 
   let cursor = 8;
@@ -181,42 +201,15 @@ function buildTiffExif(spec: SampleExifSpec): Uint8Array {
 
 // Render image from URL (with graceful photographic fallback) to base JPEG or PNG bytes
 async function renderBaseImageBytes(
-  imageUrl: string,
   mime: 'image/jpeg' | 'image/png',
-  fallbackPalette: [string, string, string]
+  fallbackPalette: [string, string, string],
 ): Promise<Uint8Array> {
   const canvas = document.createElement('canvas');
   canvas.width = 1200;
   canvas.height = 800;
   const ctx = canvas.getContext('2d')!;
 
-  let loaded = false;
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.crossOrigin = 'anonymous';
-      const timer = window.setTimeout(() => reject(new Error('timeout')), 3500);
-      el.onload = () => {
-        window.clearTimeout(timer);
-        resolve(el);
-      };
-      el.onerror = () => {
-        window.clearTimeout(timer);
-        reject(new Error('load failed'));
-      };
-      el.src = imageUrl;
-    });
-    // Cover crop onto 1200x800
-    const scale = Math.max(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
-    const w = img.naturalWidth * scale;
-    const h = img.naturalHeight * scale;
-    ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
-    loaded = true;
-  } catch {
-    loaded = false;
-  }
-
-  if (!loaded) {
+  {
     // Rich photographic twilight fallback so offline/sandboxed demos still look crisp
     const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
     grad.addColorStop(0, fallbackPalette[0]);
@@ -292,11 +285,7 @@ export const SAMPLE_PRESETS: SamplePreset[] = [
 
 export async function generateSampleFile(presetId: SamplePreset['id']): Promise<File> {
   if (presetId === 'photoshop-gen-fill') {
-    const base = await renderBaseImageBytes(
-      'https://images.pexels.com/photos/36123703/pexels-photo-36123703.jpeg?auto=compress&cs=tinysrgb&fit=crop&h=627&w=1200',
-      'image/jpeg',
-      ['#1E293B', '#B45309', '#F59E0B']
-    );
+    const base = await renderBaseImageBytes('image/jpeg', ['#1E293B', '#B45309', '#F59E0B']);
 
     const tiff = buildTiffExif({
       make: 'SONY',
@@ -344,7 +333,7 @@ export async function generateSampleFile(presetId: SamplePreset['id']): Promise<
 <?xpacket end="w"?>`;
     const xmpSeg = buildJpegSegment(
       0xe1,
-      concatBytes([textEncoder.encode('http://ns.adobe.com/xap/1.0/\0'), textEncoder.encode(xmpXml)])
+      concatBytes([textEncoder.encode('http://ns.adobe.com/xap/1.0/\0'), textEncoder.encode(xmpXml)]),
     );
 
     // Realistic APP11 JUMBF / C2PA Content Credentials payload
@@ -352,7 +341,7 @@ export async function generateSampleFile(presetId: SamplePreset['id']): Promise<
       new Uint8Array([0x4a, 0x50, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01]),
       textEncoder.encode(
         'jumb....jumd....c2pa.manifest....Adobe Firefly....c2pa.actions....c2pa.edited....compositeWithTrainedAlgorithmicMedia....Content Credentials C2PA Signature Block ' +
-          '0'.repeat(4200)
+          '0'.repeat(4200),
       ),
     ]);
     const c2paSeg = buildJpegSegment(0xeb, c2paPayload);
@@ -364,11 +353,7 @@ export async function generateSampleFile(presetId: SamplePreset['id']): Promise<
   }
 
   if (presetId === 'pixel-magic-editor') {
-    const base = await renderBaseImageBytes(
-      'https://images.pexels.com/photos/20390932/pexels-photo-20390932.jpeg?auto=compress&cs=tinysrgb&fit=crop&h=627&w=1200',
-      'image/jpeg',
-      ['#0F172A', '#7C2D12', '#EA580C']
-    );
+    const base = await renderBaseImageBytes('image/jpeg', ['#0F172A', '#7C2D12', '#EA580C']);
 
     const tiff = buildTiffExif({
       make: 'Google',
@@ -402,13 +387,14 @@ export async function generateSampleFile(presetId: SamplePreset['id']): Promise<
 <?xpacket end="w"?>`;
     const xmpSeg = buildJpegSegment(
       0xe1,
-      concatBytes([textEncoder.encode('http://ns.adobe.com/xap/1.0/\0'), textEncoder.encode(xmpXml)])
+      concatBytes([textEncoder.encode('http://ns.adobe.com/xap/1.0/\0'), textEncoder.encode(xmpXml)]),
     );
 
     const c2paPayload = concatBytes([
       new Uint8Array([0x4a, 0x50, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01]),
       textEncoder.encode(
-        'jumb....jumd....c2pa.manifest....Google LLC....Magic Editor....trainedAlgorithmicMedia....' + '1'.repeat(3200)
+        'jumb....jumd....c2pa.manifest....Google LLC....Magic Editor....trainedAlgorithmicMedia....' +
+          '1'.repeat(3200),
       ),
     ]);
     const c2paSeg = buildJpegSegment(0xeb, c2paPayload);
@@ -420,11 +406,7 @@ export async function generateSampleFile(presetId: SamplePreset['id']): Promise<
   }
 
   // SD / ComfyUI Enhanced PNG
-  const base = await renderBaseImageBytes(
-    'https://images.pexels.com/photos/1437026/pexels-photo-1437026.jpeg?auto=compress&cs=tinysrgb&fit=crop&h=627&w=1200',
-    'image/png',
-    ['#18181B', '#1D4ED8', '#38BDF8']
-  );
+  const base = await renderBaseImageBytes('image/png', ['#18181B', '#1D4ED8', '#38BDF8']);
 
   const srgbChunk = buildPngChunk('sRGB', new Uint8Array([0]));
   const tiff = buildTiffExif({
@@ -447,7 +429,7 @@ export async function generateSampleFile(presetId: SamplePreset['id']): Promise<
 
   const cabxChunk = buildPngChunk(
     'caBX',
-    textEncoder.encode('jumb....c2pa.manifest....trainedAlgorithmicMedia....' + 'A'.repeat(2800))
+    textEncoder.encode('jumb....c2pa.manifest....trainedAlgorithmicMedia....' + 'A'.repeat(2800)),
   );
 
   const paramsText =

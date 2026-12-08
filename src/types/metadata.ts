@@ -1,4 +1,4 @@
-export type ImageFormat = 'JPEG' | 'PNG' | 'WEBP' | 'HEIC' | 'UNKNOWN';
+export type ImageFormat = 'JPEG' | 'PNG' | 'WEBP' | 'HEIC' | 'AVIF' | 'TIFF' | 'UNKNOWN';
 
 export type AiCategory =
   | 'C2PA / Content Credentials'
@@ -7,8 +7,6 @@ export type AiCategory =
   | 'AI Prompt / Workflow'
   | 'AI Software Signature'
   | 'IPTC AI Credit / Caption';
-
-export type RiskLevel = 'HIGH' | 'MEDIUM' | 'LOW' | 'CLEAN';
 
 export interface AiFinding {
   id: string;
@@ -56,7 +54,6 @@ export interface ScrubOptions {
   stripC2pa: boolean;
   stripIptcXmpAi: boolean;
   stripAiSoftwareAndPrompts: boolean;
-  stripGps: boolean;
 }
 
 export interface ImageAnalysisResult {
@@ -68,8 +65,6 @@ export interface ImageAnalysisResult {
   aiFindings: AiFinding[];
   preservedFields: PreservedField[];
   segments: BinarySegmentInfo[];
-  riskLevel: RiskLevel;
-  riskSummary: string;
   hasGps: boolean;
 }
 
@@ -92,7 +87,15 @@ export interface ManagedImage {
   previewUrl: string;
   analysis: ImageAnalysisResult;
   scrubbed: ScrubbedResult | null;
-  status: 'analyzed' | 'cleaned' | 'already_clean';
+  coverage: 'supported' | 'partial' | 'unsupported';
+  warning: string;
+  operation?: 'strip' | 'privacy' | 'edit';
+  appliedOptions?: ScrubOptions;
+  check?: string;
+  thumbnail?: string;
+  source: string;
+  extra?: string;
+  animated?: boolean;
   sha256?: string;
   isEdited?: boolean;
   isSample?: boolean;
