@@ -40,6 +40,13 @@ export function App() {
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
+  const [autoStrip, setAutoStrip] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('puremeta-auto-strip') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       const stored = localStorage.getItem('puremeta-theme');
@@ -62,6 +69,18 @@ export function App() {
 
   const handleToggleTheme = useCallback(() => {
     setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  const handleToggleAutoStrip = useCallback(() => {
+    setAutoStrip((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('puremeta-auto-strip', String(next));
+      } catch {
+        /* storage unavailable */
+      }
+      return next;
+    });
   }, []);
 
   // Listen for PWA install prompt
@@ -112,6 +131,12 @@ export function App() {
         const { width, height } = await getImageDimensions(previewUrl);
         const analysis = analyzeImageBytes(bytes, width, height, options);
 
+        const shouldAutoScrub =
+          autoStrip && (analysis.aiFindings.length > 0 || (options.stripGps && analysis.hasGps));
+        const scrubbed = shouldAutoScrub
+          ? scrubAiMetadata(bytes, file.name, width, height, options)
+          : null;
+
         parsedItems.push({
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
           fileName: file.name,
@@ -119,8 +144,12 @@ export function App() {
           originalBytes: bytes,
           previewUrl,
           analysis,
-          scrubbed: null,
-          status: analysis.aiFindings.length === 0 ? 'already_clean' : 'analyzed',
+          scrubbed,
+          status: scrubbed
+            ? 'cleaned'
+            : analysis.aiFindings.length === 0
+              ? 'already_clean'
+              : 'analyzed',
           isSample: sampleMeta?.isSample,
           sampleLabel: sampleMeta?.sampleLabel,
         });
@@ -146,7 +175,7 @@ export function App() {
         setSelectedId(parsedItems[0].id);
       }
     },
-    [options]
+    [autoStrip, options]
   );
 
   // Global clipboard paste support (Ctrl+V / Cmd+V)
@@ -335,6 +364,8 @@ export function App() {
               images={images}
               selectedId={selectedId}
               options={options}
+              autoStrip={autoStrip}
+              onToggleAutoStrip={handleToggleAutoStrip}
               onSelectImage={setSelectedId}
               onAddFiles={(files) => void ingestFiles(files)}
               onRemoveImage={handleRemoveImage}

@@ -23,6 +23,8 @@ interface WorkspaceProps {
   images: ManagedImage[];
   selectedId: string;
   options: ScrubOptions;
+  autoStrip: boolean;
+  onToggleAutoStrip: () => void;
   onSelectImage: (id: string) => void;
   onAddFiles: (files: File[]) => void;
   onRemoveImage: (id: string) => void;
@@ -36,6 +38,8 @@ export const Workspace: React.FC<WorkspaceProps> = ({
   images,
   selectedId,
   options,
+  autoStrip,
+  onToggleAutoStrip,
   onSelectImage,
   onAddFiles,
   onRemoveImage,
@@ -137,8 +141,33 @@ export const Workspace: React.FC<WorkspaceProps> = ({
     onChangeOptions({ ...options, [key]: !options[key] });
   };
 
+  const cleanedCount = images.filter((i) => i.status === 'cleaned').length;
+  const totalBytesRemoved = images.reduce((acc, i) => acc + (i.scrubbed?.bytesRemoved ?? 0), 0);
+
   return (
     <div className="space-y-5">
+      {/* 4-Card Summary Stats Bar */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3">
+          <p className="font-mono text-lg font-bold text-zinc-950 tabular-nums">{images.length}</p>
+          <p className="text-[11px] text-zinc-500">Photos loaded</p>
+        </div>
+        <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3">
+          <p className="font-mono text-lg font-bold text-zinc-950 tabular-nums">{cleanedCount}</p>
+          <p className="text-[11px] text-zinc-500">Cleaned</p>
+        </div>
+        <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3">
+          <p className="font-mono text-lg font-bold text-zinc-950 tabular-nums">
+            {formatBytes(totalBytesRemoved)}
+          </p>
+          <p className="text-[11px] text-zinc-500">AI metadata removed</p>
+        </div>
+        <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3">
+          <p className="font-mono text-lg font-bold text-zinc-950 tabular-nums">0</p>
+          <p className="text-[11px] text-zinc-500">Uploads</p>
+        </div>
+      </div>
+
       {/* Batch Queue / Carousel Bar */}
       <div className="rounded-2xl border border-zinc-200 bg-white p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
@@ -379,6 +408,55 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                 </div>
               </div>
 
+              {/* Platform Readiness */}
+              <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50/60 p-3.5">
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  Platform Readiness
+                </p>
+                <div className="space-y-1.5">
+                  {[
+                    { name: 'Instagram', sub: 'Meta "AI Info" label', checksMeta: true },
+                    { name: 'Threads', sub: 'Meta "AI Info" label', checksMeta: true },
+                    { name: 'Facebook', sub: 'Meta "AI Info" label', checksMeta: true },
+                    { name: 'TikTok', sub: 'AI-generated label', checksMeta: true },
+                    { name: 'X (Twitter)', sub: 'No metadata-based label', checksMeta: false },
+                  ].map((plat) => {
+                    const level = !plat.checksMeta
+                      ? 'LOW'
+                      : activeRisk === 'CLEAN'
+                        ? 'CLEAN'
+                        : activeRisk;
+                    const badgeClass =
+                      level === 'HIGH'
+                        ? 'bg-red-100 text-red-700'
+                        : level === 'MEDIUM'
+                          ? 'bg-amber-100 text-amber-700'
+                          : level === 'CLEAN'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-zinc-200/80 text-zinc-600';
+                    return (
+                      <div
+                        key={plat.name}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200/80 bg-white px-3 py-2"
+                      >
+                        <div>
+                          <p className="text-xs font-semibold text-zinc-900">{plat.name}</p>
+                          <p className="text-[11px] text-zinc-500">{plat.sub}</p>
+                        </div>
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${badgeClass}`}
+                        >
+                          {level}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="pt-1 text-[10px] text-zinc-400">
+                  Based on metadata signals only — platform visual detection may still apply.
+                </p>
+              </div>
+
               {/* Surgical Target Controls */}
               <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50/60 p-3.5">
                 <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
@@ -425,6 +503,21 @@ export const Workspace: React.FC<WorkspaceProps> = ({
                       type="checkbox"
                       checked={options.stripGps}
                       onChange={() => toggleOption('stripGps')}
+                      className="h-4 w-4 rounded border-zinc-300 accent-blue-600"
+                    />
+                  </label>
+                </div>
+
+                <div className="border-t border-zinc-200/80 pt-2">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 py-0.5 text-xs text-zinc-800">
+                    <span>
+                      Auto-strip AI metadata on upload{' '}
+                      <span className="font-mono text-[10px] text-zinc-400">(saved)</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={autoStrip}
+                      onChange={onToggleAutoStrip}
                       className="h-4 w-4 rounded border-zinc-300 accent-blue-600"
                     />
                   </label>
