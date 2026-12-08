@@ -301,7 +301,7 @@ export function App() {
             </div>
           )}
         </fieldset>
-        \n {/* Concise Technical Explainer */}
+
         <InfoStrip />
       </main>
 
@@ -314,9 +314,7 @@ export function App() {
             </p>
             <p className="mt-1 text-[11px] text-zinc-400">Review each export before sharing.</p>
           </div>
-          <p className="font-mono text-[11px] text-zinc-400">
-            Zero uploads · Zero quality loss · Images only
-          </p>
+          <p className="font-mono text-[11px] text-zinc-400">Metadata processing stays on this device</p>
         </div>
       </footer>
 

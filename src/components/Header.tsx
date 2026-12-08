@@ -19,9 +19,9 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 max-[360px]:px-3 sm:px-6">
         {/* Brand */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 max-[360px]:gap-2">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-950 shadow-xs">
             <svg viewBox="0 0 36 36" className="h-5 w-5" fill="none" aria-hidden="true">
               <circle cx="18" cy="18" r="10.5" stroke="#FFFFFF" strokeWidth="2.4" />
@@ -38,7 +38,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Right Utility Actions */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 max-[360px]:gap-1 sm:gap-3">
           {/* Theme Toggle */}
           <button
             type="button"
@@ -86,13 +86,12 @@ export const Header: React.FC<HeaderProps> = ({
                   </button>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-zinc-600">
-                  Every byte of JPEG, PNG, and WebP metadata parsing happens locally in your
-                  browser&apos;s memory using JavaScript typed arrays. Your photos never leave your phone
-                  or computer—even in Airplane Mode.
+                  PureMeta processes images on your device. Vercel Analytics and Speed Insights measure
+                  site visits and page performance.
                 </p>
                 <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-zinc-50 px-2.5 py-1.5 font-mono text-[11px] text-zinc-600">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                  <span>0 network requests · 0 tracking</span>
+                  <span>No image uploads for processing</span>
                 </div>
               </div>
             )}
