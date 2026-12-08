@@ -1,18 +1,28 @@
 import { useMemo, useState } from 'react';
+import { Binary, FileCode2, ScanLine } from 'lucide-react';
 import type { ManagedImage } from '../types/metadata';
 import { current, outputName } from '../utils/pipeline';
 import { report, save } from '../utils/client';
 import { extractRawMetadata } from '../utils/aiMetadataScrubber';
+const views = [
+  { id: 'forensic', label: 'Forensic Split', Icon: ScanLine },
+  { id: 'binary', label: 'Binary Segments', Icon: Binary },
+  { id: 'raw', label: 'Raw Metadata', Icon: FileCode2 },
+] as const;
+
 export function MetadataLedger({ image: i }: { image: ManagedImage }) {
   const [query, setQuery] = useState(''),
     [hash, setHash] = useState(''),
-    [note, setNote] = useState(''),
-    [raw, setRaw] = useState(false);
-  const a = current(i),
-    o = i.scrubbed;
+    [note, setNote] = useState('');
+  const [view, setView] = useState<(typeof views)[number]['id']>('forensic');
+  const [version, setVersion] = useState<'original' | 'output'>('original');
+  const a = current(i);
+  const o = i.scrubbed;
+  const inspected = version === 'output' && o ? o.verification : i.analysis;
+  const inspectedBytes = version === 'output' && o ? o.cleanedBytes : i.originalBytes;
   const entries = useMemo(
-    () => (raw ? extractRawMetadata(o?.cleanedBytes ?? i.originalBytes) : []),
-    [i, raw, o],
+    () => (view === 'raw' ? extractRawMetadata(inspectedBytes) : []),
+    [view, inspectedBytes],
   );
   const matches = (v: string) => v.toLowerCase().includes(query.toLowerCase());
   const ext = outputName('x', i.analysis.format).split('.').pop();
@@ -37,7 +47,182 @@ export function MetadataLedger({ image: i }: { image: ManagedImage }) {
   }
   return (
     <div className="min-w-0 space-y-4">
-      <section className="pm-card space-y-3">
+      <section className="pm-card space-y-3 bg-white">
+        <h2>Forensic Metadata Ledger</h2>
+        <div
+          role="group"
+          aria-label="Metadata view"
+          className="flex flex-wrap gap-1 rounded-xl border border-zinc-200 bg-zinc-50 p-1"
+        >
+          {views.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={view === id}
+              className={
+                view === id
+                  ? 'primary inline-flex items-center gap-1.5'
+                  : 'inline-flex items-center gap-1.5'
+              }
+              onClick={() => setView(id)}
+            >
+              <Icon size={15} aria-hidden="true" /> {label}
+            </button>
+          ))}
+        </div>
+        <p>
+          Coverage is limited to recognized fields. Credentials indicate possible provenance. Signatures
+          are not authenticated. A missing reference cannot establish image origin.
+        </p>
+        <input
+          className="w-full rounded border p-2"
+          aria-label="Search metadata"
+          placeholder="Search fields and raw text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {view !== 'forensic' && o && (
+          <label className="flex flex-wrap items-center gap-2">
+            File version
+            <select
+              className="rounded border border-zinc-200 bg-white p-2"
+              value={version}
+              onChange={(event) => setVersion(event.target.value === 'output' ? 'output' : 'original')}
+            >
+              <option value="original">Original</option>
+              <option value="output">Output</option>
+            </select>
+          </label>
+        )}
+        {view === 'forensic' &&
+          [a, ...(o ? [i.analysis] : [])].map((v, n) => (
+            <details open={!n} key={n}>
+              <summary>
+                {n ? 'Original' : 'Current'} · {v.aiFindings.length} recognized references
+              </summary>
+              {v.aiFindings
+                .filter((f) => matches(JSON.stringify(f)))
+                .map((f, k) => (
+                  <article className="my-2 break-words rounded-lg border border-zinc-200 p-3" key={k}>
+                    <strong>
+                      {f.optionKey === 'stripC2pa' ? 'Possible provenance · unverified' : f.category}
+                    </strong>
+                    <p>
+                      {f.segment} · {f.tag}
+                    </p>
+                    <p>{f.value}</p>
+                  </article>
+                ))}
+              {v.preservedFields.length > 0 && (
+                <div className="mb-3 grid gap-2 sm:grid-cols-2">
+                  {Array.from(new Set(v.preservedFields.map((field) => field.group))).map((group) => {
+                    const fields = v.preservedFields.filter(
+                      (field) => field.group === group && matches(JSON.stringify(field)),
+                    );
+                    if (!fields.length) return null;
+                    return (
+                      <section key={group} className="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+                        <h3 className="font-semibold text-zinc-950">{group}</h3>
+                        <dl className="mt-1 space-y-1 text-xs">
+                          {fields.map((field) => (
+                            <div key={field.id}>
+                              <dt className="font-medium text-zinc-700">{field.tag}</dt>
+                              <dd className="break-words text-zinc-600">{field.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </section>
+                    );
+                  })}
+                </div>
+              )}
+              <p>{v.hasGps ? 'Possible location fields detected.' : 'Location may still be present.'}</p>
+            </details>
+          ))}
+        {view === 'forensic' && (
+          <details>
+            <summary>Secondary reader · current file</summary>
+            <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">
+              {i.extra?.split('\n').filter(matches).join('\n') || 'No matching fields available'}
+            </pre>
+          </details>
+        )}
+        {view === 'binary' && (
+          <div className="overflow-x-auto rounded-lg border border-zinc-200">
+            <table className="w-full text-left text-xs">
+              <caption className="border-b border-zinc-200 bg-zinc-50 p-2 text-left font-medium">
+                {inspected.segments.length} segments in this inspection
+              </caption>
+              <thead>
+                <tr className="border-b border-zinc-200">
+                  <th className="p-2" scope="col">
+                    Segment
+                  </th>
+                  <th className="p-2" scope="col">
+                    Offset
+                  </th>
+                  <th className="p-2" scope="col">
+                    Bytes
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {inspected.segments
+                  .filter((segment) => matches(JSON.stringify(segment)))
+                  .map((segment) => (
+                    <tr className="border-b border-zinc-200 last:border-0" key={segment.id}>
+                      <td className="p-2">
+                        <strong>{segment.name}</strong>
+                        <span className="block font-mono text-zinc-500">{segment.marker}</span>
+                      </td>
+                      <td className="p-2 font-mono">{segment.offset.toLocaleString()}</td>
+                      <td className="p-2 font-mono">{segment.length.toLocaleString()}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+            {!inspected.segments.some((segment) => matches(JSON.stringify(segment))) && (
+              <p className="p-2">No matching segments available.</p>
+            )}
+          </div>
+        )}
+        {view === 'raw' && (
+          <section aria-label="Raw metadata excerpts and offsets" className="space-y-3">
+            {entries.length === 0 && <p>No raw excerpts are available for this file version.</p>}
+            {entries
+              .filter((e) => matches(JSON.stringify(e)))
+              .map((e, k) => (
+                <div key={k} className="rounded-lg border border-zinc-200 p-3">
+                  <strong>
+                    {e.segment} · byte {e.offset}
+                  </strong>
+                  <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all text-xs">
+                    {e.rawText}
+                  </pre>
+                  <code className="block break-all text-xs">
+                    {Array.from(
+                      inspectedBytes.subarray(e.offset, e.offset + Math.min(e.length, 64)),
+                      (n) => n.toString(16).padStart(2, '0'),
+                    ).join(' ')}
+                  </code>
+                </div>
+              ))}
+          </section>
+        )}
+        <p>Reports may contain private metadata.</p>
+        <button
+          onClick={() =>
+            save(
+              new Blob([JSON.stringify(report(i), null, 2)], { type: 'application/json' }),
+              'inspection.json',
+            )
+          }
+        >
+          Inspection JSON
+        </button>{' '}
+        <button onClick={csv}>References CSV</button>
+      </section>
+      <section className="pm-card space-y-3 bg-white">
         <h2>File comparison</h2>
         <p className="break-all">
           {i.originalFile.name} · {i.source} · Declared {i.originalFile.type || 'unknown'} · Detected{' '}
@@ -87,90 +272,6 @@ export function MetadataLedger({ image: i }: { image: ManagedImage }) {
                   : 'Different file bytes'}
           </p>
         )}
-      </section>
-      <section className="pm-card space-y-3">
-        <h2>Metadata inspection</h2>
-        <p>
-          Coverage is limited to recognized fields. Credentials indicate possible provenance. Signatures
-          are not authenticated. A missing reference cannot establish image origin.
-        </p>
-        <input
-          className="w-full rounded border p-2"
-          aria-label="Search metadata"
-          placeholder="Search fields and raw text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        {[a, ...(o ? [i.analysis] : [])].map((v, n) => (
-          <details open={!n} key={n}>
-            <summary>
-              {n ? 'Original' : 'Current'} · {v.aiFindings.length} recognized references
-            </summary>
-            {v.aiFindings
-              .filter((f) => matches(JSON.stringify(f)))
-              .map((f, k) => (
-                <article className="my-2 break-words rounded-lg border border-zinc-200 p-3" key={k}>
-                  <strong>
-                    {f.optionKey === 'stripC2pa' ? 'Possible provenance · unverified' : f.category}
-                  </strong>
-                  <p>
-                    {f.segment} · {f.tag}
-                  </p>
-                  <p>{f.value}</p>
-                </article>
-              ))}
-            {v.preservedFields
-              .filter((f) => matches(JSON.stringify(f)))
-              .map((f, k) => (
-                <p key={k}>
-                  {f.tag} · {f.value}
-                </p>
-              ))}
-            <p>{v.hasGps ? 'Possible location fields detected.' : 'Location may still be present.'}</p>
-          </details>
-        ))}
-        <details>
-          <summary>Secondary reader · current file</summary>
-          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">
-            {i.extra?.split('\n').filter(matches).join('\n') || 'No matching fields available'}
-          </pre>
-        </details>
-        <details onToggle={(e) => setRaw(e.currentTarget.open)}>
-          <summary>Raw metadata excerpts and offsets</summary>
-          {entries
-            .filter((e) => matches(JSON.stringify(e)))
-            .map((e, k) => (
-              <div key={k}>
-                <strong>
-                  {e.segment} · byte {e.offset}
-                </strong>
-                <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all text-xs">
-                  {e.rawText}
-                </pre>
-                <code className="block break-all text-xs">
-                  {Array.from(
-                    (o?.cleanedBytes ?? i.originalBytes).subarray(
-                      e.offset,
-                      e.offset + Math.min(e.length, 64),
-                    ),
-                    (n) => n.toString(16).padStart(2, '0'),
-                  ).join(' ')}
-                </code>
-              </div>
-            ))}
-        </details>
-        <p>Reports may contain private metadata.</p>
-        <button
-          onClick={() =>
-            save(
-              new Blob([JSON.stringify(report(i), null, 2)], { type: 'application/json' }),
-              'inspection.json',
-            )
-          }
-        >
-          Inspection JSON
-        </button>{' '}
-        <button onClick={csv}>References CSV</button>
       </section>
     </div>
   );

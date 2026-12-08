@@ -53,6 +53,18 @@ try {
           await click(label);
           await done();
           assert.match(await p.locator('body').innerText(), /possible AI references/);
+          const summary = p.getByLabel('Workspace summary').locator('dd').allTextContents();
+          assert.deepEqual(await summary, ['1', '1', '0', '0']);
+          await click('Binary Segments');
+          assert.ok(
+            (await p
+              .getByRole('table', { name: /segments in this inspection/ })
+              .getByRole('row')
+              .count()) > 1,
+          );
+          await click('Raw Metadata');
+          await p.getByRole('region', { name: 'Raw metadata excerpts and offsets' }).waitFor();
+          await click('Forensic Split');
           const bytes = await download('Download original');
           if (label.source.includes('Pixel')) {
             original = bytes;
@@ -61,6 +73,15 @@ try {
             await done();
             await button('Download output').waitFor();
             assert.ok((await download('Download output')).length < bytes.length);
+            await click('Binary Segments');
+            await p.getByLabel('File version').selectOption('output');
+            assert.ok(
+              (await p
+                .getByRole('table', { name: /segments in this inspection/ })
+                .getByRole('row')
+                .count()) > 1,
+            );
+            await click('Forensic Split');
           } else {
             await click('Remove selected fields from this photo');
             await done();
