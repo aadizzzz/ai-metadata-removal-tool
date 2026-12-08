@@ -1774,6 +1774,31 @@ export function analyzeImageBytes(
 
   // Deduplicate preserved fields by id
   const uniquePreserved = Array.from(new Map(preservedFields.map((p) => [p.id, p])).values());
+  if (format === 'HEIC') {
+    segments.push({
+      id: 'heic-ftyp',
+      name: 'HEIC / ISOBMFF Container',
+      marker: 'ftyp',
+      offset: 0,
+      length: bytes.length,
+      action: 'KEEP',
+      note: 'HEIC recognised — metadata analysis unsupported in this version.',
+    });
+    return {
+      format,
+      mimeType: getMimeType(format),
+      width,
+      height,
+      originalSize: bytes.length,
+      aiFindings: [],
+      preservedFields: [],
+      segments,
+      riskLevel: 'LOW',
+      riskSummary: 'HEIC recognised — metadata analysis unsupported in this version.',
+      hasGps: false,
+    };
+  }
+
   const hasMetadata =
     preservedFields.length > 0 ||
     segments.some((s) => !['IHDR', 'IDAT', 'IEND', 'VP8 ', 'VP8L', 'VP8X', 'SOI', 'EOI', 'SOS'].includes(s.name));
