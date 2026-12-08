@@ -352,10 +352,15 @@ export function App() {
 
       <footer className="border-t border-zinc-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-5 text-xs text-zinc-500 sm:flex-row sm:px-6">
-          <p>
-            <strong className="font-semibold text-zinc-800">PureMeta</strong> — Free, client-side surgical AI metadata
-            scrubber for still photography.
-          </p>
+          <div className="text-center sm:text-left">
+            <p>
+              <strong className="font-semibold text-zinc-800">PureMeta</strong> — Free, client-side surgical AI metadata
+              scrubber for still photography.
+            </p>
+            <p className="mt-1 text-[11px] text-zinc-400">
+              Built by creators who care about privacy, authentic photography, and keeping your camera EXIF intact.
+            </p>
+          </div>
           <p className="font-mono text-[11px] text-zinc-400">
             Zero uploads · Zero quality loss · Images only
           </p>

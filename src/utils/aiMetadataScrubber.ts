@@ -4,6 +4,7 @@ import {
   ImageAnalysisResult,
   ImageFormat,
   PreservedField,
+  RawMetadataEntry,
   RiskLevel,
   ScrubbedResult,
   ScrubOptions,
@@ -1827,4 +1828,123 @@ export function getCleanFileName(originalName: string): string {
   const dot = originalName.lastIndexOf('.');
   if (dot === -1) return `${originalName}_puremeta`;
   return `${originalName.slice(0, dot)}_clean${originalName.slice(dot)}`;
+}
+
+function decodeRawPayload(payload: Uint8Array, maxChars = 12000): { rawText: string; isBinary: boolean } {
+  const slice = payload.subarray(0, maxChars);
+  let printable = 0;
+  for (let i = 0; i < slice.length; i++) {
+    const b = slice[i];
+    if ((b >= 32 && b <= 126) || b === 9 || b === 10 || b === 13) printable++;
+  }
+  const ratio = slice.length > 0 ? printable / slice.length : 1;
+  if (ratio > 0.7) {
+    const text = new TextDecoder('utf-8', { fatal: false }).decode(slice).replace(/\0/g, ' ');
+    return {
+      rawText: payload.length > maxChars ? `${text}\n… (${payload.length - maxChars} more bytes)` : text,
+      isBinary: false,
+    };
+  }
+  // Mixed/binary: show printable ASCII strings + hex preview
+  const ascii = Array.from(slice.subarray(0, 2048))
+    .map((b) => (b >= 32 && b <= 126 ? String.fromCharCode(b) : '.'))
+    .join('');
+  const hex = Array.from(slice.subarray(0, 128))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join(' ');
+  return {
+    rawText: `HEX (first ${Math.min(128, payload.length)} B):\n${hex}\n\nASCII:\n${ascii}${
+      payload.length > 2048 ? `\n… (${payload.length - 2048} more bytes)` : ''
+    }`,
+    isBinary: true,
+  };
+}
+
+export function extractRawMetadata(bytes: Uint8Array): RawMetadataEntry[] {
+  const format = detectImageFormat(bytes);
+  const entries: RawMetadataEntry[] = [];
+
+  if (format === 'JPEG') {
+    let pos = 2;
+    while (pos + 3 < bytes.length) {
+      if (bytes[pos] !== 0xff) {
+        pos++;
+        continue;
+      }
+      const marker = bytes[pos + 1];
+      if (marker === 0xda || marker === 0xd9) break; // SOS / EOI
+      if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd8)) {
+        pos += 2;
+        continue;
+      }
+      const segLen = (bytes[pos + 2] << 8) | bytes[pos + 3];
+      if (segLen < 2 || pos + 2 + segLen > bytes.length) break;
+
+      const isMeta = (marker >= 0xe0 && marker <= 0xef) || marker === 0xfe;
+      if (isMeta) {
+        const payload = bytes.subarray(pos + 4, pos + 2 + segLen);
+        const name = marker === 0xfe ? 'COM (Comment)' : `APP${marker - 0xe0}`;
+        const { rawText, isBinary } = decodeRawPayload(payload);
+        entries.push({
+          id: `raw-jpg-${pos}`,
+          segment: name,
+          marker: `FF ${marker.toString(16).toUpperCase().padStart(2, '0')}`,
+          offset: pos,
+          length: segLen + 2,
+          rawText,
+          isBinary,
+        });
+      }
+      pos += 2 + segLen;
+    }
+  } else if (format === 'PNG') {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let pos = 8;
+    const skipChunks = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS']);
+    while (pos + 12 <= bytes.length) {
+      const len = view.getUint32(pos, false);
+      const type = String.fromCharCode(bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]);
+      if (pos + 12 + len > bytes.length) break;
+      if (!skipChunks.has(type)) {
+        const payload = bytes.subarray(pos + 8, pos + 8 + len);
+        const { rawText, isBinary } = decodeRawPayload(payload);
+        entries.push({
+          id: `raw-png-${pos}`,
+          segment: `PNG · ${type}`,
+          marker: type,
+          offset: pos,
+          length: len + 12,
+          rawText,
+          isBinary,
+        });
+      }
+      pos += 12 + len;
+    }
+  } else if (format === 'WEBP') {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let pos = 12;
+    const skipChunks = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF']);
+    while (pos + 8 <= bytes.length) {
+      const type = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
+      const len = view.getUint32(pos + 4, true);
+      const padded = len + (len % 2);
+      if (pos + 8 + len > bytes.length) break;
+      if (!skipChunks.has(type)) {
+        const payload = bytes.subarray(pos + 8, pos + 8 + len);
+        const { rawText, isBinary } = decodeRawPayload(payload);
+        entries.push({
+          id: `raw-webp-${pos}`,
+          segment: `WebP · ${type.trim()}`,
+          marker: type,
+          offset: pos,
+          length: len + 8,
+          rawText,
+          isBinary,
+        });
+      }
+      pos += 8 + padded;
+    }
+  }
+
+  return entries;
 }

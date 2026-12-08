@@ -1,17 +1,18 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
   CheckCircle2,
   Cpu,
   Binary,
+  FileCode2,
   ShieldCheck,
   Trash2,
   MapPin,
   Sliders,
 } from 'lucide-react';
 import { ManagedImage, ScrubOptions } from '../types/metadata';
-import { formatBytes } from '../utils/aiMetadataScrubber';
+import { extractRawMetadata, formatBytes } from '../utils/aiMetadataScrubber';
 
 interface MetadataLedgerProps {
   image: ManagedImage;
@@ -19,7 +20,7 @@ interface MetadataLedgerProps {
 }
 
 export const MetadataLedger: React.FC<MetadataLedgerProps> = ({ image, options }) => {
-  const [activeTab, setActiveTab] = useState<'forensic' | 'binary'>('forensic');
+  const [activeTab, setActiveTab] = useState<'forensic' | 'binary' | 'raw'>('forensic');
   const [segmentView, setSegmentView] = useState<'original' | 'cleaned'>('original');
 
   const isCleaned = image.scrubbed !== null;
@@ -37,6 +38,12 @@ export const MetadataLedger: React.FC<MetadataLedgerProps> = ({ image, options }
     segmentView === 'cleaned' && isCleaned
       ? image.scrubbed!.verification.segments
       : image.analysis.segments;
+
+  const rawEntries = useMemo(() => {
+    const bytes =
+      segmentView === 'cleaned' && isCleaned ? image.scrubbed!.cleanedBytes : image.originalBytes;
+    return extractRawMetadata(bytes);
+  }, [image.originalBytes, image.scrubbed, isCleaned, segmentView]);
 
   return (
     <div className="flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white">
@@ -75,6 +82,18 @@ export const MetadataLedger: React.FC<MetadataLedgerProps> = ({ image, options }
           >
             <Binary className="h-3 w-3" />
             Binary Segments ({image.analysis.segments.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('raw')}
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition ${
+              activeTab === 'raw'
+                ? 'bg-zinc-950 text-white'
+                : 'text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            <FileCode2 className="h-3 w-3" />
+            Raw Metadata ({rawEntries.length})
           </button>
         </div>
       </div>
@@ -281,7 +300,7 @@ export const MetadataLedger: React.FC<MetadataLedgerProps> = ({ image, options }
             )}
           </div>
         </div>
-      ) : (
+      ) : activeTab === 'binary' ? (
         /* BINARY SEGMENTS MAP TAB */
         <div className="p-4 sm:p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -361,6 +380,71 @@ export const MetadataLedger: React.FC<MetadataLedgerProps> = ({ image, options }
               </tbody>
             </table>
           </div>
+        </div>
+      ) : (
+        <div className="p-4 sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-950">All Raw Metadata</h3>
+              <p className="text-xs text-zinc-500">
+                Complete unedited metadata segments &amp; chunks present in the file (EXIF, XMP, IPTC, C2PA, comments, ICC).
+              </p>
+            </div>
+            {isCleaned && (
+              <div className="flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setSegmentView('original')}
+                  className={`rounded-md px-2.5 py-1 font-medium ${
+                    segmentView === 'original' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-500'
+                  }`}
+                >
+                  Original ({extractRawMetadata(image.originalBytes).length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSegmentView('cleaned')}
+                  className={`rounded-md px-2.5 py-1 font-medium ${
+                    segmentView === 'cleaned' ? 'bg-white text-emerald-700 shadow-xs' : 'text-zinc-500'
+                  }`}
+                >
+                  After Scrub ({extractRawMetadata(image.scrubbed!.cleanedBytes).length})
+                </button>
+              </div>
+            )}
+          </div>
+
+          {rawEntries.length === 0 ? (
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-6 text-center text-xs text-zinc-500">
+              No metadata segments or chunks found in this image.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {rawEntries.map((entry) => (
+                <div key={entry.id} className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50/50">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-semibold text-zinc-900">{entry.segment}</span>
+                      <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 ring-1 ring-zinc-200">
+                        {entry.marker}
+                      </span>
+                      {entry.isBinary && (
+                        <span className="rounded bg-zinc-200/70 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
+                          BINARY
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono text-[11px] text-zinc-500">
+                      0x{entry.offset.toString(16).toUpperCase()} · {formatBytes(entry.length)}
+                    </span>
+                  </div>
+                  <pre className="max-h-64 overflow-auto p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-zinc-800">
+                    {entry.rawText}
+                  </pre>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

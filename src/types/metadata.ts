@@ -42,6 +42,16 @@ export interface BinarySegmentInfo {
   note: string;
 }
 
+export interface RawMetadataEntry {
+  id: string;
+  segment: string;
+  marker: string;
+  offset: number;
+  length: number;
+  rawText: string;
+  isBinary: boolean;
+}
+
 export interface ScrubOptions {
   stripC2pa: boolean;
   stripIptcXmpAi: boolean;
