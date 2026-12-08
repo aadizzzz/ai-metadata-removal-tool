@@ -174,3 +174,12 @@ html.dark ::selection {
 .pm button:disabled {opacity:.45;cursor:default}
 .pm summary {cursor:pointer;font-weight:600;padding:.5rem 0}
 .pm input[type=checkbox] {min-width:18px;accent-color:#184eb4}
+
+.pm button.workspace-remove {
+  display: grid;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  place-items: center;
+  background: var(--color-white);
+}

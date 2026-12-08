@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Download, FolderArchive, ImageIcon, Scissors, ShieldCheck, Trash2, X } from 'lucide-react';
 
 import type { ManagedImage, ScrubOptions } from '../types/metadata';
 import { eligible, current, summary } from '../utils/pipeline';
@@ -66,43 +67,92 @@ export function Workspace({
         setError('Sharing unavailable. Download the output instead. ' + e);
     }
   }
+  const inspectedCount = images.filter((image) => image.coverage === 'supported').length;
+  const metrics = [
+    ['Photos loaded', images.length],
+    ['Supported inspections', inspectedCount],
+    ['Outputs generated', outputs.length],
+    ['Partial or unsupported', images.length - inspectedCount],
+  ];
   return (
     <div className="pm space-y-5">
-      <section className="pm-card">
+      <dl aria-label="Workspace summary" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {metrics.map(([label, count]) => (
+          <div
+            key={label}
+            className="flex flex-col-reverse rounded-xl border border-zinc-200 bg-white px-4 py-3"
+          >
+            <dt className="text-xs text-zinc-500">{label}</dt>
+            <dd className="font-mono text-lg font-bold text-zinc-950 tabular-nums">{count}</dd>
+          </div>
+        ))}
+      </dl>
+      <section className="rounded-2xl border border-zinc-200 bg-white p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2>
-            Photos ({images.length}) · Outputs ({outputs.length})
-          </h2>
-          <button onClick={onClearAll}>Clear queue</button>
+          <h2>Loaded Photos ({images.length})</h2>
+          <button type="button" className="inline-flex items-center gap-2" onClick={onClearAll}>
+            <Trash2 size={14} aria-hidden="true" /> Clear queue
+          </button>
         </div>
         <ul className="my-3 flex gap-3 overflow-x-auto pb-2">
           {images.map((x) => (
-            <li key={x.id} className="w-52 shrink-0 rounded-xl border border-zinc-200 p-2">
+            <li
+              key={x.id}
+              className={`relative w-56 shrink-0 rounded-xl border bg-zinc-50 ${x.id === i.id ? 'border-blue-600' : 'border-zinc-200'}`}
+            >
               <button
+                type="button"
                 aria-pressed={x.id === i.id}
-                className="w-full text-left"
+                className="flex w-full items-start gap-2.5 border-0 text-left"
                 onClick={() => onSelectImage(x.id)}
               >
-                {x.thumbnail && (
-                  <img className="mb-2 h-16 w-full rounded object-cover" src={x.thumbnail} alt="" />
+                {x.thumbnail ? (
+                  <img className="h-11 w-11 shrink-0 rounded-lg object-cover" src={x.thumbnail} alt="" />
+                ) : (
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-zinc-100">
+                    <ImageIcon size={17} aria-hidden="true" />
+                  </span>
                 )}
-                <span className="block truncate">{x.fileName}</span>
-                <small>
-                  {summary(x)} {x.scrubbed && '· Output available'}
-                </small>
+                <span className="min-w-0 pr-7">
+                  <span
+                    className="block truncate text-xs font-semibold text-zinc-950"
+                    title={x.fileName}
+                  >
+                    {x.fileName}
+                  </span>
+                  <small className="block leading-snug text-zinc-600">
+                    {x.scrubbed ? 'Output available · ' : ''}
+                    {summary(x)}
+                  </small>
+                </span>
               </button>
-              <button aria-label={'Remove ' + x.fileName} onClick={() => onRemoveImage(x.id)}>
-                Remove
+              <button
+                type="button"
+                className="workspace-remove absolute right-1 top-1"
+                aria-label={'Remove ' + x.fileName}
+                onClick={() => onRemoveImage(x.id)}
+              >
+                <X size={14} aria-hidden="true" />
               </button>
             </li>
           ))}
         </ul>
         <div className="flex flex-wrap gap-2">
-          <button disabled={!pending.length} onClick={() => onProcess(pending, 'strip')}>
-            Remove selected fields ({pending.length})
+          <button
+            type="button"
+            className="primary inline-flex items-center gap-2"
+            disabled={!pending.length}
+            onClick={() => onProcess(pending, 'strip')}
+          >
+            <Scissors size={15} aria-hidden="true" /> Remove selected fields ({pending.length})
           </button>
-          <button disabled={packing || !outputs.length} onClick={() => archive(false)}>
-            ZIP outputs ({outputs.length})
+          <button
+            type="button"
+            className="inline-flex items-center gap-2"
+            disabled={packing || !outputs.length}
+            onClick={() => archive(false)}
+          >
+            <FolderArchive size={15} aria-hidden="true" /> ZIP outputs ({outputs.length})
           </button>
           <button disabled={packing} onClick={() => archive(true)}>
             ZIP originals ({images.length})
@@ -112,39 +162,64 @@ export function Workspace({
       </section>
       <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div className="min-w-0 space-y-4">
-          <section className="pm-card space-y-3">
-            {i.thumbnail && (
-              <img
-                className="max-h-80 w-full rounded-xl object-contain bg-zinc-100"
-                src={out?.cleanedUrl ?? i.previewUrl}
-                alt="Current version"
-              />
-            )}
-            <h2 className="break-all">{i.fileName}</h2>
-            <p>
-              {a.format} · {a.width ? a.width + ' × ' + a.height + ' · ' : ''}
-              {formatBytes(a.originalSize)}
-            </p>
-            <p className="rounded-lg bg-blue-50 p-3 text-blue-900" role="status">
-              {summary(i)}
-            </p>
-            {i.warning && <p role="alert">{i.warning}</p>}
-            {i.check && <p>{i.check}</p>}
-            {out && (
-              <>
-                <p>
-                  Original {formatBytes(i.originalFile.size)} · Output {formatBytes(out.cleanedSize)} ·
-                  Recognized references {i.analysis.aiFindings.length} → {a.aiFindings.length}
-                </p>
-                <button className="primary" onClick={() => save(out.cleanedBlob, i.fileName)}>
-                  Download output
-                </button>{' '}
-                {typeof navigator.share === 'function' && <button onClick={share}>Share output</button>}
-              </>
-            )}
-            <button onClick={() => save(i.originalFile, i.originalFile.name)}>Download original</button>
+          <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
+            <div className="studio-grid relative flex aspect-[4/3] items-center justify-center overflow-hidden border-b border-zinc-200 p-3">
+              {i.thumbnail ? (
+                <img
+                  className="max-h-full max-w-full rounded-lg object-contain shadow-sm"
+                  src={out?.cleanedUrl ?? i.previewUrl}
+                  alt="Current version"
+                />
+              ) : (
+                <p className="rounded-md bg-zinc-50 p-3 text-sm text-zinc-600">Preview unavailable</p>
+              )}
+              <span className="absolute left-3 top-3 rounded-md bg-zinc-950/80 px-2 py-1 font-mono text-xs text-white">
+                {a.format}
+                {a.width > 0 && a.height > 0 && ` · ${a.width} × ${a.height}`}
+              </span>
+            </div>
+            <div className="space-y-3 p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="min-w-0 break-words text-zinc-950">{i.fileName}</h2>
+                <span className="shrink-0 font-mono text-xs text-zinc-600">
+                  {formatBytes(a.originalSize)}
+                </span>
+              </div>
+              <div
+                className="flex gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-blue-900"
+                role="status"
+              >
+                <ShieldCheck className="mt-0.5 shrink-0" size={16} aria-hidden="true" />
+                <div>
+                  <p className="font-semibold">{summary(i)}</p>
+                  {i.check && <p className="mt-1 text-xs">{i.check}</p>}
+                </div>
+              </div>
+              {i.warning && <p role="alert">{i.warning}</p>}
+              {out && (
+                <>
+                  <p>
+                    Original {formatBytes(i.originalFile.size)} · Output {formatBytes(out.cleanedSize)} ·
+                    Recognized references {i.analysis.aiFindings.length} → {a.aiFindings.length}
+                  </p>
+                  <button
+                    type="button"
+                    className="primary inline-flex items-center gap-2"
+                    onClick={() => save(out.cleanedBlob, i.fileName)}
+                  >
+                    <Download size={15} aria-hidden="true" /> Download output
+                  </button>{' '}
+                  {typeof navigator.share === 'function' && (
+                    <button onClick={share}>Share output</button>
+                  )}
+                </>
+              )}
+              <button type="button" onClick={() => save(i.originalFile, i.originalFile.name)}>
+                Download original
+              </button>
+            </div>
           </section>
-          <section className="pm-card space-y-3">
+          <section className="pm-card space-y-3 bg-white">
             <h2>Selective removal</h2>
             <p>
               Changes apply to the current version. Keep the original to restore removed fields. Any
