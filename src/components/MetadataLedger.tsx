@@ -122,12 +122,6 @@ export function MetadataLedger({ image: i }: { image: ManagedImage }) {
             </select>
           )}
         </div>
-            >
-              <option value="original">Original</option>
-              <option value="output">Output</option>
-            </select>
-          </label>
-        )}
         {view === 'forensic' &&
           [a, ...(o ? [i.analysis] : [])].map((v, n) => (
             <details open={!n} key={n}>
