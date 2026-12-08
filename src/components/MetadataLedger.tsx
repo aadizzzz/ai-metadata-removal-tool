@@ -249,7 +249,7 @@ export function MetadataLedger({ image: i }: { image: ManagedImage }) {
           Inspection JSON
         </button>{' '}
         <button onClick={csv}>References CSV</button>
-      </section>
+      </div>
       <section className="pm-card space-y-3 bg-white">
         <h2>File comparison</h2>
         <p className="break-all">
