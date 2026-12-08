@@ -9,6 +9,7 @@ import { InstallAppModal } from './components/InstallAppModal';
 import { ManagedImage, ScrubOptions } from './types/metadata';
 import {
   analyzeImageBytes,
+  computeSha256,
   DEFAULT_SCRUB_OPTIONS,
   detectImageFormat,
   scrubAiMetadata,
@@ -130,7 +131,10 @@ export function App() {
         }
 
         const previewUrl = URL.createObjectURL(file);
-        const { width, height } = await getImageDimensions(previewUrl);
+        const [{ width, height }, sha256] = await Promise.all([
+          getImageDimensions(previewUrl),
+          computeSha256(bytes),
+        ]);
         const analysis = analyzeImageBytes(bytes, width, height, options);
 
         const shouldAutoScrub =
@@ -152,6 +156,7 @@ export function App() {
             : analysis.aiFindings.length === 0
               ? 'already_clean'
               : 'analyzed',
+          sha256,
           isSample: sampleMeta?.isSample,
           sampleLabel: sampleMeta?.sampleLabel,
         });

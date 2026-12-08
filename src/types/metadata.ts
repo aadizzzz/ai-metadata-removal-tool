@@ -81,6 +81,7 @@ export interface ScrubbedResult {
   bytesRemoved: number;
   removedCount: number;
   verification: ImageAnalysisResult;
+  cleanedSha256?: string;
 }
 
 export interface ManagedImage {
@@ -92,6 +93,7 @@ export interface ManagedImage {
   analysis: ImageAnalysisResult;
   scrubbed: ScrubbedResult | null;
   status: 'analyzed' | 'cleaned' | 'already_clean';
+  sha256?: string;
   isSample?: boolean;
   sampleLabel?: string;
 }

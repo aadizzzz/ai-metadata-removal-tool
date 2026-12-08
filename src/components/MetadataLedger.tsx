@@ -56,6 +56,14 @@ export const MetadataLedger: React.FC<MetadataLedgerProps> = ({ image, options }
           <span className="rounded border border-zinc-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-600">
             {image.analysis.format}
           </span>
+          {image.sha256 && (
+            <span
+              title={`Original SHA-256: ${image.sha256}`}
+              className="hidden rounded border border-zinc-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-zinc-500 sm:inline"
+            >
+              SHA-256: {image.sha256.slice(0, 12)}…
+            </span>
+          )}
         </div>
 
         <div className="flex rounded-lg border border-zinc-200 bg-white p-0.5 text-xs">

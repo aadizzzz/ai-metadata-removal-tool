@@ -1850,6 +1850,16 @@ export function getCleanFileName(originalName: string): string {
   return `${originalName.slice(0, dot)}_clean${originalName.slice(dot)}`;
 }
 
+export async function computeSha256(bytes: Uint8Array): Promise<string> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) return '';
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', copy.buffer);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 function decodeRawPayload(payload: Uint8Array, maxChars = 12000): { rawText: string; isBinary: boolean } {
   const slice = payload.subarray(0, maxChars);
   let printable = 0;
