@@ -46,48 +46,82 @@ export function MetadataLedger({ image: i }: { image: ManagedImage }) {
     );
   }
   return (
-    <div className="min-w-0 space-y-4">
-      <section className="pm-card space-y-3 bg-white">
-        <h2>Forensic Metadata Ledger</h2>
-        <div
-          role="group"
-          aria-label="Metadata view"
-          className="flex flex-wrap gap-1 rounded-xl border border-zinc-200 bg-zinc-50 p-1"
-        >
-          {views.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={view === id}
-              className={
-                view === id
-                  ? 'primary inline-flex items-center gap-1.5'
-                  : 'inline-flex items-center gap-1.5'
-              }
-              onClick={() => setView(id)}
-            >
-              <Icon size={15} aria-hidden="true" /> {label}
-            </button>
-          ))}
+    <div className="min-w-0 overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+      {/* Ledger Header + Tab Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50/70 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900/60">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-200">
+            Metadata Forensic Ledger
+          </span>
+          <span className="rounded border border-zinc-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+            {i.analysis.format}
+          </span>
         </div>
-        <p>
-          Coverage is limited to recognized fields. Credentials indicate possible provenance. Signatures
-          are not authenticated. A missing reference cannot establish image origin.
-        </p>
-        <input
-          className="w-full rounded border p-2"
-          aria-label="Search metadata"
-          placeholder="Search fields and raw text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        {view !== 'forensic' && o && (
-          <label className="flex flex-wrap items-center gap-2">
-            File version
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={csv}
+            title="Download CSV report"
+            className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => report(i)}
+            title="Download JSON report"
+            className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            JSON
+          </button>
+
+          <div
+            role="group"
+            aria-label="Metadata view"
+            className="flex rounded-lg border border-zinc-200 bg-white p-0.5 text-xs dark:border-zinc-700 dark:bg-zinc-900"
+          >
+            {views.map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={view === id}
+                onClick={() => setView(id)}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition ${
+                  view === id
+                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
+                    : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                }`}
+              >
+                <Icon size={13} aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-4 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            className="min-w-[200px] flex-1 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+            aria-label="Search metadata"
+            placeholder="Search fields, tags, and raw text..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {view !== 'forensic' && o && (
             <select
-              className="rounded border border-zinc-200 bg-white p-2"
+              aria-label="File version"
+              className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
               value={version}
               onChange={(event) => setVersion(event.target.value === 'output' ? 'output' : 'original')}
+            >
+              <option value="original">Original</option>
+              <option value="output">After Scrub</option>
+            </select>
+          )}
+        </div>
             >
               <option value="original">Original</option>
               <option value="output">Output</option>
